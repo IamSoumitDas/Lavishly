@@ -35,6 +35,7 @@ import dev.g000sha256.tdl.dto.UpdateMessageInteractionInfo
 import dev.g000sha256.tdl.dto.UpdateMessageSendSucceeded
 import dev.g000sha256.tdl.dto.UpdateNewMessage
 import dev.g000sha256.tdl.dto.User
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,7 +58,9 @@ class TdlibChatMessagesRepository(
 
     override val supportsSimulatedReplies: Boolean = false
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
     private val rawMessagesByChat = ConcurrentHashMap<Long, LinkedHashMap<Long, Message>>()
     private val lastReadOutboxByChat = ConcurrentHashMap<Long, Long>()
     private val usersCache = ConcurrentHashMap<Long, User>()

@@ -36,6 +36,7 @@ import dev.g000sha256.tdl.dto.UpdateUser
 import dev.g000sha256.tdl.dto.UpdateUserStatus
 import dev.g000sha256.tdl.dto.User
 import dev.g000sha256.tdl.dto.UserTypeBot
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,7 +52,9 @@ class TdlibChatsRepository(
     private val tdlibManager: TdlibClientManager
 ) : ChatsRepository {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
 
     private val _chats = MutableStateFlow<List<ChatItem>>(emptyList())
     override val chats: StateFlow<List<ChatItem>> = _chats.asStateFlow()

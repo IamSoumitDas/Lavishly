@@ -9,6 +9,8 @@ import dev.g000sha256.tdl.dto.AuthorizationState
 import dev.g000sha256.tdl.dto.AuthorizationStateClosed
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
 import dev.g000sha256.tdl.dto.Update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
@@ -30,8 +33,6 @@ class TdlibClientManager(
     private val context: Context,
     private val config: TelegramConfig
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     private val _authorizationState = MutableStateFlow<AuthorizationState?>(null)
     val authorizationState: StateFlow<AuthorizationState?> = _authorizationState.asStateFlow()
 
@@ -41,6 +42,14 @@ class TdlibClientManager(
     private val _lastInitError = MutableStateFlow<String?>(null)
     val lastInitError: StateFlow<String?> = _lastInitError.asStateFlow()
 
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            _lastInitError.value = throwable.message ?: throwable::class.java.simpleName
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
+
     @Volatile
     private var activeClient: TdlClient? = null
     private var collectorJobs: List<Job> = emptyList()
@@ -48,7 +57,9 @@ class TdlibClientManager(
 
     init {
         if (config.hasCredentials) {
-            ensureClientCreated()
+            scope.launch {
+                ensureClientCreated()
+            }
         }
     }
 
@@ -59,7 +70,13 @@ class TdlibClientManager(
         synchronized(lock) {
             activeClient?.let { return it }
 
-            val client = TdlClient.create()
+            val client = try {
+                TdlClient.create()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _lastInitError.value = "Failed to start TDLib: ${t.message ?: t::class.java.simpleName}"
+                return null
+            }
             activeClient = client
 
             val authJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -77,14 +94,19 @@ class TdlibClientManager(
             collectorJobs = listOf(authJob, allJob)
 
             scope.launch {
-                client.setLogVerbosityLevel(1)
-                when (val authRes = client.getAuthorizationState()) {
-                    is TdlResult.Success -> {
-                        handleAuthorizationState(client, creds, authRes.result)
+                try {
+                    client.setLogVerbosityLevel(1)
+                    when (val authRes = client.getAuthorizationState()) {
+                        is TdlResult.Success -> {
+                            handleAuthorizationState(client, creds, authRes.result)
+                        }
+                        is TdlResult.Failure -> {
+                            _lastInitError.value = authRes.message
+                        }
                     }
-                    is TdlResult.Failure -> {
-                        _lastInitError.value = authRes.message
-                    }
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    _lastInitError.value = "TDLib initialization error: ${t.message ?: t::class.java.simpleName}"
                 }
             }
             return client
@@ -99,11 +121,13 @@ class TdlibClientManager(
             _authorizationState.value = null
             _lastInitError.value = null
         }
-        ensureClientCreated()
+        scope.launch {
+            ensureClientCreated()
+        }
     }
 
     suspend fun awaitClientReadyForAuth(timeoutMs: Long = 10_000L): TdlClient? {
-        val client = ensureClientCreated() ?: return null
+        val client = withContext(Dispatchers.IO) { ensureClientCreated() } ?: return null
         val current = _authorizationState.value
         if (current != null && current !is AuthorizationStateWaitTdlibParameters && current !is AuthorizationStateClosed) {
             return client
