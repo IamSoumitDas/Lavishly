@@ -3,6 +3,17 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+fun versionCodeFromVersionName(rawVersion: String): Int? {
+    val core = rawVersion.trim().removePrefix("v").removePrefix("V").substringBefore("-")
+    val parts = core.split(".").mapNotNull { it.toIntOrNull() }
+    if (parts.isEmpty()) return null
+    val major = parts.getOrElse(0) { 0 }.coerceAtLeast(0)
+    val minor = parts.getOrElse(1) { 0 }.coerceIn(0, 99)
+    val patch = parts.getOrElse(2) { 0 }.coerceIn(0, 99)
+    val code = major * 10_000 + minor * 100 + patch
+    return code.takeIf { it > 0 }
+}
+
 android {
     namespace = "com.soumit.lavishly"
     compileSdk {
@@ -13,14 +24,37 @@ android {
         applicationId = "com.soumit.lavishly"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        val envVersionName = providers.environmentVariable("APP_VERSION_NAME").orNull
+            ?.trim()
+            ?.removePrefix("v")
+            ?.removePrefix("V")
+            ?.takeIf { it.isNotEmpty() }
+        val envVersionCode = providers.environmentVariable("APP_VERSION_CODE").orNull
+            ?.toIntOrNull()
+        versionCode = envVersionCode ?: envVersionName?.let(::versionCodeFromVersionName) ?: 1
+        versionName = envVersionName ?: "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = providers.environmentVariable("KEYSTORE_FILE").orNull
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
+            val keystorePath = providers.environmentVariable("KEYSTORE_FILE").orNull
+            if (!keystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
