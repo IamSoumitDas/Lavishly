@@ -22,6 +22,7 @@ import dev.g000sha256.tdl.dto.AuthorizationStateWaitOtherDeviceConfirmation
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitPassword
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitPhoneNumber
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitRegistration
+import dev.g000sha256.tdl.dto.EmailAddressAuthenticationCode
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,10 @@ class TdlibAuthRepository(
 
     override suspend fun switchToPhoneLogin(): Result<Unit> {
         val current = tdlibManager.authorizationState.value
-        if (current is AuthorizationStateWaitOtherDeviceConfirmation) {
+        if (current is AuthorizationStateWaitOtherDeviceConfirmation ||
+            current is AuthorizationStateWaitEmailAddress ||
+            current is AuthorizationStateWaitEmailCode
+        ) {
             tdlibManager.restartClient()
         }
         _authStep.value = AuthStep.PhoneInput
@@ -117,6 +121,29 @@ class TdlibAuthRepository(
             ?: return Result.failure(IllegalStateException("Telegram client not initialized."))
         return client.resendAuthenticationCode(reason = null)
             .toKotlinResult("Unable to resend code right now.")
+    }
+
+    override suspend fun submitEmailAddress(email: String): Result<Unit> {
+        val trimmed = email.trim()
+        if (!trimmed.contains("@") || !trimmed.contains(".")) {
+            return Result.failure(IllegalArgumentException("Please enter a valid email address."))
+        }
+        val client = tdlibManager.currentClientOrNull()
+            ?: return Result.failure(IllegalStateException("Telegram client not initialized."))
+        return client.setAuthenticationEmailAddress(emailAddress = trimmed)
+            .toKotlinResult("Failed to send verification email.")
+    }
+
+    override suspend fun submitEmailCode(code: String): Result<Unit> {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter the verification code sent to your email."))
+        }
+        val client = tdlibManager.currentClientOrNull()
+            ?: return Result.failure(IllegalStateException("Telegram client not initialized."))
+        return client.checkAuthenticationEmailCode(
+            code = EmailAddressAuthenticationCode(code = trimmed)
+        ).toKotlinResult("Invalid or expired email verification code.")
     }
 
     override suspend fun submitPassword(password: String): Result<Unit> {
@@ -147,8 +174,36 @@ class TdlibAuthRepository(
     override suspend fun signOut(): Result<Unit> {
         val client = tdlibManager.currentClientOrNull()
         _authStep.value = AuthStep.PhoneInput
+        tdlibManager.clearSessionCaches()
         if (client == null) return Result.success(Unit)
         return client.logOut().toKotlinResult("Sign out failed.")
+    }
+
+    suspend fun syncProfileToServer(
+        displayName: String,
+        username: String,
+        bio: String
+    ): Result<Unit> {
+        val client = tdlibManager.currentClientOrNull()
+            ?: return Result.success(Unit)
+        val parts = displayName.trim().split(Regex("\\s+"), limit = 2)
+        val firstName = parts.firstOrNull().orEmpty().ifBlank { displayName.trim() }
+        val lastName = parts.getOrNull(1).orEmpty()
+
+        val nameRes = client.setName(firstName = firstName, lastName = lastName)
+        if (nameRes is TdlResult.Failure) {
+            return Result.failure(IllegalStateException(nameRes.message.ifBlank { "Failed to update display name." }))
+        }
+        val bioRes = client.setBio(bio = bio.trim())
+        if (bioRes is TdlResult.Failure) {
+            return Result.failure(IllegalStateException(bioRes.message.ifBlank { "Failed to update bio." }))
+        }
+        val cleanUsername = username.trim().removePrefix("@")
+        val usernameRes = client.setUsername(username = cleanUsername)
+        if (usernameRes is TdlResult.Failure) {
+            return Result.failure(IllegalStateException(usernameRes.message.ifBlank { "Failed to update username." }))
+        }
+        return Result.success(Unit)
     }
 
     private suspend fun mapAndPublishState(state: AuthorizationState) {
@@ -178,6 +233,22 @@ class TdlibAuthRepository(
                 )
             }
 
+            is AuthorizationStateWaitEmailAddress -> {
+                _authStep.value = AuthStep.WaitEmailAddress(
+                    phoneNumber = lastSubmittedPhone,
+                    allowAppleId = state.allowAppleId,
+                    allowGoogleId = state.allowGoogleId
+                )
+            }
+
+            is AuthorizationStateWaitEmailCode -> {
+                _authStep.value = AuthStep.WaitEmailCode(
+                    phoneNumber = lastSubmittedPhone,
+                    emailPattern = state.codeInfo.emailAddressPattern,
+                    codeLength = state.codeInfo.length.takeIf { it in 4..8 } ?: 6
+                )
+            }
+
             is AuthorizationStateWaitPassword -> {
                 _authStep.value = AuthStep.WaitPassword(
                     phoneNumber = lastSubmittedPhone,
@@ -199,6 +270,12 @@ class TdlibAuthRepository(
             is AuthorizationStateReady -> {
                 val client = tdlibManager.currentClientOrNull()
                 val me = (client?.getMe() as? TdlResult.Success)?.result
+                if (me != null) {
+                    tdlibManager.usersCache[me.id] = me
+                }
+                val fullInfo = me?.let {
+                    (client.getUserFullInfo(it.id) as? TdlResult.Success)?.result
+                }
                 val fullName = me?.let {
                     listOf(it.firstName, it.lastName)
                         .filter { part -> part.isNotBlank() }
@@ -208,15 +285,14 @@ class TdlibAuthRepository(
                 val phone = me?.phoneNumber?.takeIf { it.isNotBlank() }?.let {
                     if (it.startsWith("+")) it else "+$it"
                 } ?: lastSubmittedPhone
+                val username = me?.usernames?.editableUsername.orEmpty()
+                val bio = fullInfo?.bio?.text.orEmpty()
                 _authStep.value = AuthStep.Authenticated(
                     userDisplayName = fullName,
-                    phoneNumber = phone
+                    phoneNumber = phone,
+                    username = username,
+                    bio = bio
                 )
-            }
-
-            is AuthorizationStateWaitEmailAddress,
-            is AuthorizationStateWaitEmailCode -> {
-                // Keep user on WaitCode/PhoneInput with error notice if email verification is ever requested
             }
 
             else -> Unit

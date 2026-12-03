@@ -1,10 +1,8 @@
 package com.soumit.lavishly.ui.settings
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.soumit.lavishly.data.settings.AppSettingsState
-import com.soumit.lavishly.data.settings.LocalSettingsRepository
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 enum class SettingsSheetType {
     EDIT_PROFILE,
@@ -30,19 +29,23 @@ data class SettingsUiState(
 )
 
 class SettingsViewModel(
-    application: Application
-) : AndroidViewModel(application) {
-
-    private val repository: SettingsRepository = LocalSettingsRepository(application)
+    private val repository: SettingsRepository,
+    private val syncProfile: suspend (String, String, String) -> Result<Unit> = { _, _, _ ->
+        Result.success(Unit)
+    }
+) : ViewModel() {
 
     private val activeSheetFlow = MutableStateFlow<SettingsSheetType?>(null)
     private val isAppLockedFlow = MutableStateFlow(
         repository.settings.value.privacy.let {
-            it.passcodeLockEnabled && it.passcodePin.length == 4
+            it.passcodeLockEnabled && it.hasPasscodeSet
         }
     )
     private val isSettingUpPasscodeFlow = MutableStateFlow(false)
     private val snackbarFlow = MutableStateFlow<String?>(null)
+
+    @Volatile
+    private var suppressNextBackgroundLock = false
 
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.settings,
@@ -67,8 +70,14 @@ class SettingsViewModel(
         )
     )
 
-    fun syncFromAuth(displayName: String, phoneNumber: String, avatarColorHex: Long) {
-        repository.syncFromAuth(displayName, phoneNumber, avatarColorHex)
+    fun syncFromAuth(
+        displayName: String,
+        phoneNumber: String,
+        avatarColorHex: Long,
+        username: String = "",
+        bio: String = ""
+    ) {
+        repository.syncFromAuth(displayName, phoneNumber, avatarColorHex, username, bio)
     }
 
     fun openSheet(sheet: SettingsSheetType) {
@@ -85,7 +94,13 @@ class SettingsViewModel(
     fun saveProfile(displayName: String, username: String, bio: String, avatarColorHex: Long) {
         repository.updateProfile(displayName, username, bio, avatarColorHex)
         activeSheetFlow.value = null
-        snackbarFlow.value = "Profile updated"
+        viewModelScope.launch {
+            val result = syncProfile(displayName, username, bio)
+            snackbarFlow.value = result.fold(
+                onSuccess = { "Profile updated" },
+                onFailure = { err -> err.message ?: "Saved locally; server sync failed" }
+            )
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -138,7 +153,7 @@ class SettingsViewModel(
             activeSheetFlow.value = null
             isSettingUpPasscodeFlow.value = true
         } else {
-            repository.updatePrivacy { it.copy(passcodeLockEnabled = false, passcodePin = "") }
+            repository.clearPasscodePin()
             isAppLockedFlow.value = false
             snackbarFlow.value = "Passcode Lock disabled"
         }
@@ -154,19 +169,37 @@ class SettingsViewModel(
     }
 
     fun completePasscodeSetup(pin: String) {
-        repository.updatePrivacy {
-            it.copy(
-                passcodeLockEnabled = true,
-                passcodePin = pin
-            )
-        }
+        repository.setPasscodePin(pin)
         isSettingUpPasscodeFlow.value = false
         snackbarFlow.value = "Passcode Lock enabled"
     }
 
+    fun verifyPasscode(pin: String): Boolean = repository.verifyPasscode(pin)
+
     fun lockAppNow() {
         activeSheetFlow.value = null
-        if (uiState.value.settings.privacy.passcodeLockEnabled) {
+        val privacy = repository.settings.value.privacy
+        if (privacy.passcodeLockEnabled && privacy.hasPasscodeSet) {
+            isAppLockedFlow.value = true
+        }
+    }
+
+    fun suppressNextBackgroundLock() {
+        suppressNextBackgroundLock = true
+    }
+
+    fun clearBackgroundLockSuppression() {
+        suppressNextBackgroundLock = false
+    }
+
+    fun lockOnBackground() {
+        if (suppressNextBackgroundLock) {
+            suppressNextBackgroundLock = false
+            return
+        }
+        val privacy = repository.settings.value.privacy
+        if (privacy.passcodeLockEnabled && privacy.hasPasscodeSet && !isSettingUpPasscodeFlow.value) {
+            activeSheetFlow.value = null
             isAppLockedFlow.value = true
         }
     }

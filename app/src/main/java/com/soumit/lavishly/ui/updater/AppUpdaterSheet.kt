@@ -54,11 +54,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.soumit.lavishly.data.updater.AppReleaseInfo
 import com.soumit.lavishly.data.updater.UpdaterStatus
-import com.soumit.lavishly.ui.theme.LavishlyTheme
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -177,7 +175,7 @@ fun AppUpdaterModalSheet(
 }
 
 @Composable
-private fun AppUpdaterSheetBody(
+internal fun AppUpdaterSheetBody(
     uiState: AppUpdaterUiState,
     onCheckNow: () -> Unit,
     onStartDownload: () -> Unit,
@@ -728,38 +726,4 @@ private fun ReleaseDetailsCard(
 private fun formatMb(bytes: Long): String {
     if (bytes <= 0L) return "0.0 MB"
     return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun AppUpdaterPreview() {
-    val sampleRelease = AppReleaseInfo(
-        tagName = "1.0.2",
-        versionName = "1.0.2",
-        releaseTitle = "Lavishly 1.0.2",
-        changelog = "## Highlights\n- Bug fixes and Material 3 refinements",
-        publishedAt = "2026-12-03",
-        apkDownloadUrl = "https://github.com/IamSoumitDas/Lavishly/releases/download/1.0.2/Lavishly-1.0.2.apk",
-        apkFileName = "Lavishly-1.0.2.apk",
-        apkSizeBytes = 18_400_000L
-    )
-    LavishlyTheme(dynamicColor = false) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            AppUpdaterSheetBody(
-                uiState = AppUpdaterUiState(
-                    currentVersion = "1.0.1",
-                    status = UpdaterStatus.UpdateAvailable(sampleRelease)
-                ),
-                onCheckNow = {},
-                onStartDownload = {},
-                onCancelDownload = {},
-                onInstallApk = {},
-                onOpenPermissionSettings = {},
-                onSkipVersion = {},
-                onClearSkipped = {},
-                onToggleAutoCheck = {},
-                onOpenGitHub = {}
-            )
-        }
-    }
 }

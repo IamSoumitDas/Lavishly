@@ -54,20 +54,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.soumit.lavishly.data.auth.AuthStep
-import com.soumit.lavishly.data.auth.CodeDeliveryType
 import com.soumit.lavishly.ui.login.components.CountryPickerBottomSheet
+import com.soumit.lavishly.ui.login.components.EmailAddressStep
+import com.soumit.lavishly.ui.login.components.EmailCodeStep
 import com.soumit.lavishly.ui.login.components.LoginHeroCard
 import com.soumit.lavishly.ui.login.components.OtpVerificationStep
 import com.soumit.lavishly.ui.login.components.PhoneInputStep
 import com.soumit.lavishly.ui.login.components.QrCodeStep
 import com.soumit.lavishly.ui.login.components.RegistrationStep
 import com.soumit.lavishly.ui.login.components.TwoFactorPasswordStep
-import com.soumit.lavishly.ui.theme.LavishlyTheme
 
 @Composable
 fun LoginRoute(
@@ -112,7 +111,11 @@ fun LoginRoute(
         onDismissApiSetup = viewModel::dismissApiSetupDialog,
         onApiIdChange = viewModel::onApiIdInputChanged,
         onApiHashChange = viewModel::onApiHashInputChanged,
-        onSaveApiCredentials = viewModel::saveApiCredentials
+        onSaveApiCredentials = viewModel::saveApiCredentials,
+        onEmailAddressChange = viewModel::onEmailAddressChanged,
+        onSubmitEmailAddress = viewModel::submitEmailAddress,
+        onEmailCodeChange = viewModel::onEmailCodeChanged,
+        onSubmitEmailCode = { viewModel.submitEmailCode() }
     )
 }
 
@@ -145,7 +148,11 @@ fun LoginScreen(
     onDismissApiSetup: () -> Unit = {},
     onApiIdChange: (String) -> Unit = {},
     onApiHashChange: (String) -> Unit = {},
-    onSaveApiCredentials: () -> Unit = {}
+    onSaveApiCredentials: () -> Unit = {},
+    onEmailAddressChange: (String) -> Unit = {},
+    onSubmitEmailAddress: () -> Unit = {},
+    onEmailCodeChange: (String) -> Unit = {},
+    onSubmitEmailCode: () -> Unit = {}
 ) {
     val canGoBack = uiState.authStep !is AuthStep.PhoneInput &&
         uiState.authStep !is AuthStep.Authenticated
@@ -296,6 +303,30 @@ fun LoginScreen(
                             )
                         }
 
+                        is AuthStep.WaitEmailAddress -> {
+                            EmailAddressStep(
+                                emailAddress = uiState.emailAddress,
+                                isLoading = uiState.isLoading,
+                                errorMessage = uiState.errorMessage,
+                                onEmailChange = onEmailAddressChange,
+                                onSubmit = onSubmitEmailAddress,
+                                onBackToPhone = onSwitchToPhone
+                            )
+                        }
+
+                        is AuthStep.WaitEmailCode -> {
+                            EmailCodeStep(
+                                emailPattern = step.emailPattern,
+                                emailCode = uiState.emailCode,
+                                codeLength = step.codeLength,
+                                isLoading = uiState.isLoading,
+                                errorMessage = uiState.errorMessage,
+                                onCodeChange = onEmailCodeChange,
+                                onSubmit = onSubmitEmailCode,
+                                onBackToPhone = onSwitchToPhone
+                            )
+                        }
+
                         is AuthStep.WaitPassword -> {
                             TwoFactorPasswordStep(
                                 password = uiState.password,
@@ -354,52 +385,73 @@ fun LoginScreen(
     }
 
     if (uiState.isApiSetupDialogOpen) {
-        AlertDialog(
-            onDismissRequest = onDismissApiSetup,
-            title = { Text("Connect Telegram API") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Enter your api_id and api_hash from my.telegram.org. They stay stored locally on this device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = uiState.apiIdInput,
-                        onValueChange = onApiIdChange,
-                        label = { Text("API ID") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = uiState.apiHashInput,
-                        onValueChange = onApiHashChange,
-                        label = { Text("API Hash") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (!uiState.apiSetupError.isNullOrBlank()) {
-                        Text(
-                            text = uiState.apiSetupError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = onSaveApiCredentials) {
-                    Text("Save & Connect")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissApiSetup) {
-                    Text("Cancel")
-                }
-            }
+        ApiCredentialsDialog(
+            apiIdInput = uiState.apiIdInput,
+            apiHashInput = uiState.apiHashInput,
+            apiSetupError = uiState.apiSetupError,
+            onApiIdChange = onApiIdChange,
+            onApiHashChange = onApiHashChange,
+            onSave = onSaveApiCredentials,
+            onDismiss = onDismissApiSetup
         )
     }
+}
+
+@Composable
+internal fun ApiCredentialsDialog(
+    apiIdInput: String,
+    apiHashInput: String,
+    apiSetupError: String?,
+    onApiIdChange: (String) -> Unit,
+    onApiHashChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Connect Telegram API") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Enter your api_id and api_hash from my.telegram.org. They stay stored locally on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = apiIdInput,
+                    onValueChange = onApiIdChange,
+                    label = { Text("API ID") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiHashInput,
+                    onValueChange = onApiHashChange,
+                    label = { Text("API Hash") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!apiSetupError.isNullOrBlank()) {
+                    Text(
+                        text = apiSetupError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onSave) {
+                Text("Save & Connect")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
@@ -460,112 +512,4 @@ private fun AuthenticatedSuccessCard(
             }
         }
     }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun LoginPhonePreview() {
-    LavishlyTheme(dynamicColor = false) {
-        PreviewLoginState(
-            LoginUiState(
-                authStep = AuthStep.PhoneInput,
-                hasTelegramCredentials = true,
-                phoneNumber = "202 555 0143"
-            )
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun LoginQrPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        PreviewLoginState(
-            LoginUiState(
-                authStep = AuthStep.QrCodeWaiting(
-                    qrTokenUrl = "tg://login?token=exampletoken12345",
-                    expiresInSeconds = 26
-                ),
-                qrSecondsRemaining = 26
-            )
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun LoginOtpPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        PreviewLoginState(
-            LoginUiState(
-                authStep = AuthStep.WaitCode(
-                    phoneNumber = "+1 202 555 0143",
-                    codeLength = 5,
-                    deliveryType = CodeDeliveryType.TELEGRAM_APP
-                ),
-                otpCode = "123",
-                resendSecondsRemaining = 42
-            )
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun Login2faPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        PreviewLoginState(
-            LoginUiState(
-                authStep = AuthStep.WaitPassword(
-                    phoneNumber = "+1 202 555 0143",
-                    passwordHint = "Hint"
-                ),
-                password = "pass"
-            )
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun LoginRegistrationPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        PreviewLoginState(
-            LoginUiState(
-                authStep = AuthStep.WaitRegistration(
-                    phoneNumber = "+1 202 555 0143"
-                ),
-                firstName = "Alex",
-                lastName = "Morgan"
-            )
-        )
-    }
-}
-
-@Composable
-private fun PreviewLoginState(state: LoginUiState) {
-    LoginScreen(
-        uiState = state,
-        onPhoneNumberChange = {},
-        onOpenCountryPicker = {},
-        onDismissCountryPicker = {},
-        onCountrySearchQueryChange = {},
-        onCountrySelected = {},
-        onSubmitPhone = {},
-        onSwitchToQr = {},
-        onRefreshQr = {},
-        onSwitchToPhone = {},
-        onOtpCodeChange = {},
-        onSubmitOtp = {},
-        onResendOtp = {},
-        onPasswordChange = {},
-        onTogglePasswordVisibility = {},
-        onSubmitPassword = {},
-        onFirstNameChange = {},
-        onLastNameChange = {},
-        onAvatarColorSelect = {},
-        onCompleteRegistration = {},
-        onSignOut = {},
-        onProceedToChats = {}
-    )
 }

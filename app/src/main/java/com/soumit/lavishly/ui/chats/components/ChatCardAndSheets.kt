@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,24 +52,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
 import com.soumit.lavishly.ui.secret.SecretEmerald
 import com.soumit.lavishly.ui.secret.formatTimerLabel
+import java.io.File
 
 @Composable
 fun ArchivedChatsExpandableCard(
@@ -418,6 +423,10 @@ fun ExpressiveChatCard(
 
 @Composable
 private fun ChatAvatarBadge(chat: ChatItem) {
+    val avatarFile = remember(chat.avatarPath) {
+        chat.avatarPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+    }
+
     Box(contentAlignment = Alignment.BottomEnd) {
         Surface(
             modifier = Modifier.size(52.dp),
@@ -425,20 +434,31 @@ private fun ChatAvatarBadge(chat: ChatItem) {
             color = Color(chat.avatarColorHex)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (chat.chatType == ChatType.SAVED_MESSAGES) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bookmark,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                } else {
-                    Text(
-                        text = chat.initials,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                when {
+                    chat.chatType == ChatType.SAVED_MESSAGES -> {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    avatarFile != null -> {
+                        AsyncImage(
+                            model = avatarFile,
+                            contentDescription = chat.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = chat.initials,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                 }
             }
         }
@@ -512,93 +532,112 @@ fun ChatQuickActionsSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Preview header card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ChatAvatarBadge(chat = chat)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = chat.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = when {
-                                    chat.isTyping -> "typing..."
-                                    chat.isOnline -> "online"
-                                    else -> "last active ${chat.timestamp}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (chat.isOnline || chat.isTyping) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
+        ChatQuickActionsSheetContent(
+            chat = chat,
+            onTogglePin = onTogglePin,
+            onToggleMute = onToggleMute,
+            onToggleRead = onToggleRead,
+            onToggleArchive = onToggleArchive,
+            onDelete = onDelete
+        )
+    }
+}
 
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
+@Composable
+internal fun ChatQuickActionsSheetContent(
+    chat: ChatItem,
+    onTogglePin: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleRead: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Preview header card
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ChatAvatarBadge(chat = chat)
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = chat.lastMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            text = chat.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = when {
+                                chat.isTyping -> "typing..."
+                                chat.isOnline -> "online"
+                                else -> "last active ${chat.timestamp}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (chat.isOnline || chat.isTyping) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Text(
+                        text = chat.lastMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            SheetActionRow(
-                icon = Icons.Rounded.PushPin,
-                label = if (chat.isPinned) "Unpin chat" else "Pin to top",
-                onClick = onTogglePin
-            )
-            SheetActionRow(
-                icon = if (chat.isMuted) Icons.Rounded.NotificationsActive else Icons.AutoMirrored.Rounded.VolumeOff,
-                label = if (chat.isMuted) "Unmute notifications" else "Mute notifications",
-                onClick = onToggleMute
-            )
-            SheetActionRow(
-                icon = if (chat.unreadCount > 0) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread,
-                label = if (chat.unreadCount > 0) "Mark as read" else "Mark as unread",
-                onClick = onToggleRead
-            )
-            SheetActionRow(
-                icon = if (chat.isArchived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
-                label = if (chat.isArchived) "Unarchive chat" else "Archive chat",
-                onClick = onToggleArchive
-            )
-            SheetActionRow(
-                icon = Icons.Rounded.DeleteOutline,
-                label = "Delete chat",
-                tint = MaterialTheme.colorScheme.error,
-                onClick = onDelete
-            )
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        SheetActionRow(
+            icon = Icons.Rounded.PushPin,
+            label = if (chat.isPinned) "Unpin chat" else "Pin to top",
+            onClick = onTogglePin
+        )
+        SheetActionRow(
+            icon = if (chat.isMuted) Icons.Rounded.NotificationsActive else Icons.AutoMirrored.Rounded.VolumeOff,
+            label = if (chat.isMuted) "Unmute notifications" else "Mute notifications",
+            onClick = onToggleMute
+        )
+        SheetActionRow(
+            icon = if (chat.unreadCount > 0) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread,
+            label = if (chat.unreadCount > 0) "Mark as read" else "Mark as unread",
+            onClick = onToggleRead
+        )
+        SheetActionRow(
+            icon = if (chat.isArchived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
+            label = if (chat.isArchived) "Unarchive chat" else "Archive chat",
+            onClick = onToggleArchive
+        )
+        SheetActionRow(
+            icon = Icons.Rounded.DeleteOutline,
+            label = "Delete chat",
+            tint = MaterialTheme.colorScheme.error,
+            onClick = onDelete
+        )
     }
 }
 
@@ -650,82 +689,95 @@ fun ComposeNewChatSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ComposeNewChatSheetContent(
+            contacts = contacts,
+            onNewSecretChatClick = onNewSecretChatClick,
+            onContactSelected = onContactSelected
+        )
+    }
+}
+
+@Composable
+internal fun ComposeNewChatSheetContent(
+    contacts: List<ContactItem>,
+    onNewSecretChatClick: () -> Unit,
+    onContactSelected: (ContactItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "New Message",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        ComposeShortcutPill(
+            icon = Icons.Rounded.Lock,
+            label = "New Secret Chat",
+            onClick = onNewSecretChatClick,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text(
+            text = "Contacts",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "New Message",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            ComposeShortcutPill(
-                icon = Icons.Rounded.Lock,
-                label = "New Secret Chat",
-                onClick = onNewSecretChatClick,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Text(
-                text = "Contacts",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(contacts, key = { it.id }) { contact ->
-                    Surface(
+            items(contacts, key = { it.id }) { contact ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onContactSelected(contact) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onContactSelected(contact) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Surface(
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                            color = Color(contact.avatarColorHex)
                         ) {
-                            Surface(
-                                modifier = Modifier.size(44.dp),
-                                shape = CircleShape,
-                                color = Color(contact.avatarColorHex)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = contact.initials,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White
-                                    )
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = contact.initials,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = contact.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = contact.statusText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (contact.isOnline) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = contact.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = contact.statusText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (contact.isOnline) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
+                            )
                         }
                     }
                 }

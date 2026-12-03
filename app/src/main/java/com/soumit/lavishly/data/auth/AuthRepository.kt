@@ -11,6 +11,10 @@ interface AuthRepository {
     suspend fun switchToPhoneLogin(): Result<Unit>
     suspend fun submitOtpCode(code: String): Result<Unit>
     suspend fun resendOtpCode(): Result<Unit>
+    suspend fun submitEmailAddress(email: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Email verification not supported"))
+    suspend fun submitEmailCode(code: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Email code verification not supported"))
     suspend fun submitPassword(password: String): Result<Unit>
     suspend fun completeRegistration(
         firstName: String,

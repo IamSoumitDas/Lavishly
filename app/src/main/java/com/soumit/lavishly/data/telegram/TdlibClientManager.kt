@@ -9,6 +9,10 @@ import dev.g000sha256.tdl.dto.AuthorizationState
 import dev.g000sha256.tdl.dto.AuthorizationStateClosed
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
 import dev.g000sha256.tdl.dto.Update
+import dev.g000sha256.tdl.dto.UpdateFile
+import dev.g000sha256.tdl.dto.UpdateUser
+import dev.g000sha256.tdl.dto.UpdateUserStatus
+import dev.g000sha256.tdl.dto.User
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +32,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 class TdlibClientManager(
     private val context: Context,
@@ -36,11 +41,22 @@ class TdlibClientManager(
     private val _authorizationState = MutableStateFlow<AuthorizationState?>(null)
     val authorizationState: StateFlow<AuthorizationState?> = _authorizationState.asStateFlow()
 
-    private val _allUpdates = MutableSharedFlow<Update>(extraBufferCapacity = 256)
+    private val _allUpdates = MutableSharedFlow<Update>(extraBufferCapacity = 512)
     val allUpdates: SharedFlow<Update> = _allUpdates.asSharedFlow()
 
     private val _lastInitError = MutableStateFlow<String?>(null)
     val lastInitError: StateFlow<String?> = _lastInitError.asStateFlow()
+
+    /**
+     * Shared user cache across repositories to avoid duplicate getUser calls & allocations.
+     */
+    val usersCache = ConcurrentHashMap<Long, User>()
+
+    /**
+     * Tracks completed local file paths by TDLib fileId.
+     */
+    private val downloadedFilePaths = ConcurrentHashMap<Int, String>()
+    private val downloadingFileIds = ConcurrentHashMap.newKeySet<Int>()
 
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable !is CancellationException) {
@@ -65,6 +81,51 @@ class TdlibClientManager(
 
     fun currentClientOrNull(): TdlClient? = activeClient
 
+    fun getCachedLocalFilePath(fileId: Int): String? = downloadedFilePaths[fileId]
+
+    fun requestFileDownload(file: dev.g000sha256.tdl.dto.File, priority: Int = 16): String? {
+        if (file.local.isDownloadingCompleted && file.local.path.isNotBlank()) {
+            downloadedFilePaths[file.id] = file.local.path
+            return file.local.path
+        }
+        downloadedFilePaths[file.id]?.let { return it }
+
+        if (file.local.canBeDownloaded && downloadingFileIds.add(file.id)) {
+            scope.launch {
+                val res = activeClient?.downloadFile(
+                    fileId = file.id,
+                    priority = priority.coerceIn(1, 32),
+                    offset = 0L,
+                    limit = 0L,
+                    synchronous = false
+                )
+                if (res is TdlResult.Success && res.result.local.isDownloadingCompleted && res.result.local.path.isNotBlank()) {
+                    downloadedFilePaths[res.result.id] = res.result.local.path
+                    downloadingFileIds.remove(res.result.id)
+                } else if (res is TdlResult.Failure) {
+                    downloadingFileIds.remove(file.id)
+                }
+            }
+        }
+        return null
+    }
+
+    suspend fun getOrFetchUser(userId: Long): User? {
+        usersCache[userId]?.let { return it }
+        val res = activeClient?.getUser(userId)
+        if (res is TdlResult.Success) {
+            usersCache[userId] = res.result
+            return res.result
+        }
+        return null
+    }
+
+    fun clearSessionCaches() {
+        usersCache.clear()
+        downloadedFilePaths.clear()
+        downloadingFileIds.clear()
+    }
+
     fun ensureClientCreated(): TdlClient? {
         val creds = config.currentCredentials() ?: return null
         synchronized(lock) {
@@ -87,6 +148,7 @@ class TdlibClientManager(
 
             val allJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 client.allUpdates.collect { update ->
+                    cacheSharedUpdate(update)
                     _allUpdates.tryEmit(update)
                 }
             }
@@ -113,6 +175,56 @@ class TdlibClientManager(
         }
     }
 
+    private fun cacheSharedUpdate(update: Update) {
+        when (update) {
+            is UpdateUser -> {
+                usersCache[update.user.id] = update.user
+            }
+            is UpdateUserStatus -> {
+                val existing = usersCache[update.userId] ?: return
+                usersCache[update.userId] = User(
+                    id = existing.id,
+                    firstName = existing.firstName,
+                    lastName = existing.lastName,
+                    usernames = existing.usernames,
+                    phoneNumber = existing.phoneNumber,
+                    status = update.status,
+                    profilePhoto = existing.profilePhoto,
+                    accentColorId = existing.accentColorId,
+                    backgroundCustomEmojiId = existing.backgroundCustomEmojiId,
+                    upgradedGiftColors = existing.upgradedGiftColors,
+                    profileAccentColorId = existing.profileAccentColorId,
+                    profileBackgroundCustomEmojiId = existing.profileBackgroundCustomEmojiId,
+                    emojiStatus = existing.emojiStatus,
+                    isContact = existing.isContact,
+                    isMutualContact = existing.isMutualContact,
+                    isCloseFriend = existing.isCloseFriend,
+                    verificationStatus = existing.verificationStatus,
+                    isPremium = existing.isPremium,
+                    isSupport = existing.isSupport,
+                    restrictionInfo = existing.restrictionInfo,
+                    activeStoryState = existing.activeStoryState,
+                    restrictsNewChats = existing.restrictsNewChats,
+                    paidMessageStarCount = existing.paidMessageStarCount,
+                    haveAccess = existing.haveAccess,
+                    type = existing.type,
+                    languageCode = existing.languageCode,
+                    addedToAttachmentMenu = existing.addedToAttachmentMenu
+                )
+            }
+            is UpdateFile -> {
+                val file = update.file
+                if (file.local.isDownloadingCompleted && file.local.path.isNotBlank()) {
+                    downloadedFilePaths[file.id] = file.local.path
+                    downloadingFileIds.remove(file.id)
+                } else if (!file.local.isDownloadingActive) {
+                    downloadingFileIds.remove(file.id)
+                }
+            }
+            else -> Unit
+        }
+    }
+
     fun restartClient() {
         synchronized(lock) {
             collectorJobs.forEach { it.cancel() }
@@ -121,6 +233,7 @@ class TdlibClientManager(
             _authorizationState.value = null
             _lastInitError.value = null
         }
+        clearSessionCaches()
         scope.launch {
             ensureClientCreated()
         }
@@ -152,11 +265,12 @@ class TdlibClientManager(
             is AuthorizationStateWaitTdlibParameters -> {
                 val dbDir = File(context.filesDir, "tdlib_db").apply { mkdirs() }
                 val filesDir = File(context.filesDir, "tdlib_files").apply { mkdirs() }
+                val dbKey = config.getOrCreateTdlibDatabaseKey()
                 val result = client.setTdlibParameters(
                     useTestDc = false,
                     databaseDirectory = dbDir.absolutePath,
                     filesDirectory = filesDir.absolutePath,
-                    databaseEncryptionKey = ByteArray(0),
+                    databaseEncryptionKey = dbKey,
                     useFileDatabase = true,
                     useChatInfoDatabase = true,
                     useMessageDatabase = true,
@@ -183,6 +297,7 @@ class TdlibClientManager(
                         activeClient = null
                     }
                 }
+                clearSessionCaches()
                 ensureClientCreated()
             }
 

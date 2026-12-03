@@ -1,10 +1,17 @@
 package com.soumit.lavishly.ui.chat
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +28,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,8 +84,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.soumit.lavishly.data.chat.ChatMessage
@@ -87,6 +93,7 @@ import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
+import com.soumit.lavishly.data.settings.StoragePreferences
 import com.soumit.lavishly.ui.chat.components.AttachmentPickerSheet
 import com.soumit.lavishly.ui.chat.components.ChatProfileInfoSheet
 import com.soumit.lavishly.ui.chat.components.CreatePollDialog
@@ -102,8 +109,11 @@ import com.soumit.lavishly.ui.secret.SecretChatSecurityBanner
 import com.soumit.lavishly.ui.secret.SecretEmerald
 import com.soumit.lavishly.ui.secret.SelfDestructTimerSheet
 import com.soumit.lavishly.ui.secret.defaultKeyHexForChat
-import com.soumit.lavishly.ui.theme.LavishlyTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
 fun ChatDetailRoute(
@@ -115,7 +125,8 @@ fun ChatDetailRoute(
     onSelfDestructTimerChanged: (String, Int) -> Unit = { _, _ -> },
     messageFontSizeSp: Int = 16,
     bubbleCornerRadiusDp: Int = 22,
-    viewModel: ChatDetailViewModel = viewModel()
+    viewModel: ChatDetailViewModel = viewModel(),
+    onSuppressNextBackgroundLock: () -> Unit = {}
 ) {
     LaunchedEffect(chat.id) {
         viewModel.bindChat(chat, onChatSummaryUpdated, onSelfDestructTimerChanged)
@@ -198,7 +209,11 @@ fun ChatDetailRoute(
         onDismissEncryptionKeySheet = viewModel::dismissEncryptionKeySheet,
         onDismissScreenshotAlert = viewModel::dismissScreenshotAlert,
         onShowSnackbar = viewModel::showSnackbar,
-        onClearSnackbar = viewModel::clearSnackbar
+        onClearSnackbar = viewModel::clearSnackbar,
+        onLoadOlderMessages = viewModel::loadOlderMessages,
+        onSendPhoto = { path, title -> viewModel.sendPickedPhoto(path, title) },
+        onSendDocument = viewModel::sendPickedDocument,
+        onSuppressNextBackgroundLock = onSuppressNextBackgroundLock
     )
 }
 
@@ -262,7 +277,11 @@ fun ChatDetailScreen(
     onShowSnackbar: (String) -> Unit,
     onClearSnackbar: () -> Unit,
     messageFontSizeSp: Int = 16,
-    bubbleCornerRadiusDp: Int = 22
+    bubbleCornerRadiusDp: Int = 22,
+    onLoadOlderMessages: () -> Unit = {},
+    onSendPhoto: (localPath: String, title: String) -> Unit = { _, _ -> },
+    onSendDocument: (localPath: String, fileName: String, fileSize: String, mimeLabel: String) -> Unit = { _, _, _, _ -> },
+    onSuppressNextBackgroundLock: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -270,6 +289,66 @@ fun ChatDetailScreen(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val copied = copyUriToCache(context, uri, "picked_media", "photo_${System.currentTimeMillis()}.jpg")
+            if (copied != null) {
+                onSendPhoto(copied.file.absolutePath, copied.displayName.substringBeforeLast("."))
+            } else {
+                onShowSnackbar("Could not read selected photo")
+            }
+        }
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val copied = copyUriToCache(context, uri, "picked_docs", "document_${System.currentTimeMillis()}")
+            if (copied != null) {
+                val ext = copied.displayName.substringAfterLast(".", "").uppercase()
+                val mimeLabel = ext.ifBlank {
+                    context.contentResolver.getType(uri)?.substringAfterLast("/")?.uppercase() ?: "FILE"
+                }
+                onSendDocument(
+                    copied.file.absolutePath,
+                    copied.displayName,
+                    StoragePreferences.formatBytes(copied.sizeBytes),
+                    mimeLabel
+                )
+            } else {
+                onShowSnackbar("Could not read selected document")
+            }
+        }
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onStartRecording()
+        } else {
+            onShowSnackbar("Microphone permission is needed to record voice notes")
+        }
+    }
+
+    val handleStartRecording = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            onStartRecording()
+        } else {
+            onSuppressNextBackgroundLock()
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     DisposableEffect(chat.chatType) {
         val window = context.findActivity()?.window
@@ -291,9 +370,21 @@ fun ChatDetailScreen(
         onClearSnackbar()
     }
 
-    LaunchedEffect(uiState.messages.size) {
+    val latestMessageId = uiState.messages.lastOrNull()?.id
+    LaunchedEffect(latestMessageId) {
         if (uiState.messages.isNotEmpty() && !uiState.isSearchOpen) {
             listState.animateScrollToItem(uiState.messages.lastIndex)
+        }
+    }
+
+    val isNearTop by remember {
+        derivedStateOf {
+            uiState.messages.isNotEmpty() && listState.firstVisibleItemIndex <= 2
+        }
+    }
+    LaunchedEffect(isNearTop, uiState.messages.firstOrNull()?.id) {
+        if (isNearTop) {
+            onLoadOlderMessages()
         }
     }
 
@@ -416,7 +507,7 @@ fun ChatDetailScreen(
                 onOpenAttachments = onOpenAttachments,
                 onSendClick = onSendText,
                 onSendSilentClick = onSendSilent,
-                onStartRecording = onStartRecording,
+                onStartRecording = handleStartRecording,
                 onCancelRecording = onCancelRecording,
                 onSendRecording = onSendRecording,
                 onClearReplyOrEdit = onClearReplyOrEdit,
@@ -561,7 +652,19 @@ fun ChatDetailScreen(
     if (uiState.isAttachmentSheetOpen) {
         AttachmentPickerSheet(
             onDismiss = onDismissAttachments,
-            onOpenPollCreator = onOpenPollCreator
+            onOpenPollCreator = onOpenPollCreator,
+            onPickPhoto = {
+                onDismissAttachments()
+                onSuppressNextBackgroundLock()
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onPickDocument = {
+                onDismissAttachments()
+                onSuppressNextBackgroundLock()
+                documentPickerLauncher.launch(arrayOf("*/*"))
+            }
         )
     }
 
@@ -635,6 +738,55 @@ fun ChatDetailScreen(
             onDismiss = onDismissEncryptionKeySheet
         )
     }
+}
+
+private data class CopiedPickerFile(
+    val file: File,
+    val displayName: String,
+    val sizeBytes: Long
+)
+
+private suspend fun copyUriToCache(
+    context: Context,
+    uri: Uri,
+    subDir: String,
+    fallbackName: String
+): CopiedPickerFile? = withContext(Dispatchers.IO) {
+    runCatching {
+        val resolver = context.contentResolver
+        var displayName = fallbackName
+        var reportedSize = -1L
+
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIdx >= 0) {
+                    cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                }
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                    reportedSize = cursor.getLong(sizeIdx)
+                }
+            }
+        }
+
+        val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dir = File(context.cacheDir, subDir).apply { mkdirs() }
+        val target = File(dir, "${System.currentTimeMillis()}_$safeName")
+
+        resolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(target).use { output ->
+                input.copyTo(output)
+            }
+        } ?: return@withContext null
+
+        val finalSize = if (reportedSize > 0L) reportedSize else target.length()
+        CopiedPickerFile(
+            file = target,
+            displayName = displayName,
+            sizeBytes = finalSize
+        )
+    }.getOrNull()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -969,96 +1121,5 @@ private fun PinnedMessageBanner(
                 )
             }
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun ChatDetailScreenPreview() {
-    val chat = ChatItem(
-        id = "1",
-        title = "Alex Morgan",
-        lastMessage = "See you soon!",
-        timestamp = "10:38",
-        isOnline = true,
-        avatarColorHex = 0xFF006B5EL
-    )
-    val messages = listOf(
-        ChatMessage(
-            id = "m1",
-            chatId = "1",
-            senderName = "Alex Morgan",
-            senderColorHex = 0xFF006B5EL,
-            isFromMe = false,
-            timestamp = "10:37",
-            dateGroup = "Today",
-            content = MessageContent.Text("Hey! Ready for the release?")
-        ),
-        ChatMessage(
-            id = "m2",
-            chatId = "1",
-            senderName = "You",
-            senderColorHex = 0xFF006494L,
-            isFromMe = true,
-            timestamp = "10:38",
-            dateGroup = "Today",
-            content = MessageContent.Text("See you soon!")
-        )
-    )
-
-    LavishlyTheme(dynamicColor = false) {
-        ChatDetailScreen(
-            uiState = ChatDetailUiState(
-                chat = chat,
-                messages = messages
-            ),
-            chat = chat,
-            forwardTargets = emptyList(),
-            onBack = {},
-            onDraftChange = {},
-            onToggleEmojiPanel = {},
-            onOpenAttachments = {},
-            onDismissAttachments = {},
-            onSendText = {},
-            onSendSilent = {},
-            onStartRecording = {},
-            onCancelRecording = {},
-            onSendRecording = {},
-            onClearReplyOrEdit = {},
-            onAppendEmoji = {},
-            onSendSticker = { _, _ -> },
-            onOpenPollCreator = {},
-            onDismissPollCreator = {},
-            onCreatePoll = { _, _, _ -> },
-            onMessageClick = {},
-            onMessageLongPress = {},
-            onDismissContextMenu = {},
-            onSwipeToReply = {},
-            onReplyToMessage = {},
-            onEditMessage = {},
-            onReact = { _, _ -> },
-            onPinToggle = {},
-            onVotePoll = { _, _ -> },
-            onToggleVoicePlay = {},
-            onDeleteSingle = {},
-            onSelectMessage = {},
-            onClearSelection = {},
-            onDeleteSelected = {},
-            onOpenForward = {},
-            onDismissForward = {},
-            onForwardToTarget = {},
-            onOpenSearch = {},
-            onCloseSearch = {},
-            onSearchQueryChange = {},
-            onPrevSearchMatch = {},
-            onNextSearchMatch = {},
-            onOpenChatInfo = {},
-            onCloseChatInfo = {},
-            onToggleMute = {},
-            onClearHistory = {},
-            onHighlightMessage = {},
-            onShowSnackbar = {},
-            onClearSnackbar = {}
-        )
     }
 }

@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,6 +17,7 @@ interface AppUpdateRepository {
     suspend fun downloadApk(
         url: String,
         destinationFile: File,
+        expectedSha256: String? = null,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File>
 }
@@ -66,6 +68,7 @@ class GitHubReleaseRepository : AppUpdateRepository {
                 var apkUrl: String? = null
                 var apkName: String? = null
                 var apkSize = 0L
+                var assetDigest: String? = null
 
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
@@ -76,10 +79,13 @@ class GitHubReleaseRepository : AppUpdateRepository {
                             apkUrl = asset.optString("browser_download_url", "").ifBlank { null }
                             apkName = name
                             apkSize = asset.optLong("size", 0L)
+                            assetDigest = extractSha256FromDigest(asset.optString("digest", ""))
                             break
                         }
                     }
                 }
+
+                val expectedSha256 = assetDigest ?: extractSha256FromChangelog(changelog)
 
                 val release = AppReleaseInfo(
                     tagName = tagName,
@@ -90,7 +96,8 @@ class GitHubReleaseRepository : AppUpdateRepository {
                     apkDownloadUrl = apkUrl,
                     apkFileName = apkName,
                     apkSizeBytes = apkSize,
-                    htmlUrl = htmlUrl
+                    htmlUrl = htmlUrl,
+                    expectedSha256 = expectedSha256
                 )
 
                 if (VersionComparator.isRemoteNewer(versionName, currentVersion)) {
@@ -113,6 +120,7 @@ class GitHubReleaseRepository : AppUpdateRepository {
     override suspend fun downloadApk(
         url: String,
         destinationFile: File,
+        expectedSha256: String?,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
@@ -133,6 +141,7 @@ class GitHubReleaseRepository : AppUpdateRepository {
             val totalBytes = connection.contentLengthLong
             val buffer = ByteArray(8 * 1024)
             var downloaded = 0L
+            val sha256Digest = MessageDigest.getInstance("SHA-256")
 
             connection.inputStream.use { input ->
                 FileOutputStream(destinationFile).use { output ->
@@ -140,12 +149,25 @@ class GitHubReleaseRepository : AppUpdateRepository {
                         val read = input.read(buffer)
                         if (read == -1) break
                         output.write(buffer, 0, read)
+                        sha256Digest.update(buffer, 0, read)
                         downloaded += read
                         onProgress(downloaded, totalBytes)
                     }
                     output.flush()
                 }
             }
+
+            val expectedClean = expectedSha256?.trim()?.lowercase(Locale.US)?.takeIf { it.length == 64 }
+            if (expectedClean != null) {
+                val actualHex = sha256Digest.digest().joinToString("") { "%02x".format(it) }
+                if (actualHex != expectedClean) {
+                    destinationFile.delete()
+                    return@withContext Result.failure(
+                        SecurityException("APK SHA-256 verification failed. Aborting update.")
+                    )
+                }
+            }
+
             Result.success(destinationFile)
         } catch (e: Exception) {
             destinationFile.delete()
@@ -186,5 +208,17 @@ class GitHubReleaseRepository : AppUpdateRepository {
     private fun formatIsoDate(iso: String): String {
         if (iso.isBlank()) return "Recent"
         return iso.substringBefore("T")
+    }
+
+    companion object {
+        internal fun extractSha256FromDigest(rawDigest: String): String? {
+            val clean = rawDigest.trim().removePrefix("sha256:").lowercase(Locale.US)
+            return clean.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+        }
+
+        internal fun extractSha256FromChangelog(changelog: String): String? {
+            val regex = Regex("(?i)sha-?256[:\\s]+([0-9a-f]{64})")
+            return regex.find(changelog)?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
+        }
     }
 }

@@ -41,10 +41,12 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -474,7 +476,9 @@ private fun EmojiAndStickerPanel(
 @Composable
 fun AttachmentPickerSheet(
     onDismiss: () -> Unit,
-    onOpenPollCreator: () -> Unit
+    onOpenPollCreator: () -> Unit,
+    onPickPhoto: () -> Unit = {},
+    onPickDocument: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -483,24 +487,56 @@ fun AttachmentPickerSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Share to Chat",
-                style = MaterialTheme.typography.titleLarge
-            )
+        AttachmentPickerSheetContent(
+            onOpenPollCreator = onOpenPollCreator,
+            onPickPhoto = onPickPhoto,
+            onPickDocument = onPickDocument
+        )
+    }
+}
 
+@Composable
+internal fun AttachmentPickerSheetContent(
+    onOpenPollCreator: () -> Unit,
+    onPickPhoto: () -> Unit = {},
+    onPickDocument: () -> Unit = {}
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Share to Chat",
+            style = MaterialTheme.typography.titleLarge
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AttachmentTile(
+                icon = Icons.Rounded.PhotoLibrary,
+                label = "Photo",
+                tint = Color(0xFF006494),
+                onClick = onPickPhoto,
+                modifier = Modifier.weight(1f)
+            )
+            AttachmentTile(
+                icon = Icons.Rounded.Description,
+                label = "Document",
+                tint = Color(0xFF006B5E),
+                onClick = onPickDocument,
+                modifier = Modifier.weight(1f)
+            )
             AttachmentTile(
                 icon = Icons.Rounded.Poll,
-                label = "Create Poll",
+                label = "Poll",
                 tint = Color(0xFF984061),
                 onClick = onOpenPollCreator,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             )
         }
     }
@@ -545,79 +581,90 @@ fun CreatePollDialog(
     onDismiss: () -> Unit,
     onCreatePoll: (question: String, options: List<String>, isAnonymous: Boolean) -> Unit
 ) {
+    Dialog(onDismissRequest = onDismiss) {
+        CreatePollDialogContent(
+            onDismiss = onDismiss,
+            onCreatePoll = onCreatePoll
+        )
+    }
+}
+
+@Composable
+internal fun CreatePollDialogContent(
+    onDismiss: () -> Unit,
+    onCreatePoll: (question: String, options: List<String>, isAnonymous: Boolean) -> Unit
+) {
     var question by remember { mutableStateOf("") }
     val options = remember { mutableStateListOf("", "") }
     var isAnonymous by remember { mutableStateOf(true) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "New Poll",
-                    style = MaterialTheme.typography.titleLarge
-                )
+            Text(
+                text = "New Poll",
+                style = MaterialTheme.typography.titleLarge
+            )
 
+            OutlinedTextField(
+                value = question,
+                onValueChange = { question = it },
+                label = { Text("Ask a question") },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            options.forEachIndexed { index, value ->
                 OutlinedTextField(
-                    value = question,
-                    onValueChange = { question = it },
-                    label = { Text("Ask a question") },
+                    value = value,
+                    onValueChange = { options[index] = it },
+                    label = { Text("Option ${index + 1}") },
+                    singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
 
-                options.forEachIndexed { index, value ->
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { options[index] = it },
-                        label = { Text("Option ${index + 1}") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            if (options.size < 4) {
+                TextButton(onClick = { options.add("") }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add an option")
                 }
+            }
 
-                if (options.size < 4) {
-                    TextButton(onClick = { options.add("") }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add an option")
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Anonymous Voting", style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = isAnonymous, onCheckedChange = { isAnonymous = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = { onCreatePoll(question, options.toList(), isAnonymous) },
+                    enabled = question.isNotBlank() && options.count { it.isNotBlank() } >= 2,
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Anonymous Voting", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = isAnonymous, onCheckedChange = { isAnonymous = it })
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onCreatePoll(question, options.toList(), isAnonymous) },
-                        enabled = question.isNotBlank() && options.count { it.isNotBlank() } >= 2,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Create")
-                    }
+                    Text("Create")
                 }
             }
         }
@@ -640,77 +687,105 @@ fun MessageContextActionsSheet(
     onDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val quickEmojis = remember { listOf("❤️", "👍", "🔥", "😂", "😮", "😢", "🙏") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        MessageContextActionsSheetContent(
+            message = message,
+            allowForward = allowForward,
+            onReact = onReact,
+            onReply = onReply,
+            onCopy = onCopy,
+            onEdit = onEdit,
+            onPinToggle = onPinToggle,
+            onForward = onForward,
+            onSelect = onSelect,
+            onDelete = onDelete
+        )
+    }
+}
+
+@Composable
+internal fun MessageContextActionsSheetContent(
+    message: ChatMessage,
+    allowForward: Boolean = true,
+    onReact: (String) -> Unit,
+    onReply: () -> Unit,
+    onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onPinToggle: () -> Unit,
+    onForward: () -> Unit,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val quickEmojis = remember { listOf("❤️", "👍", "🔥", "😂", "😮", "😢", "🙏") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    quickEmojis.forEach { emoji ->
-                        val isActive = message.reactions.any { it.emoji == emoji && it.isSelectedByMe }
-                        Surface(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable { onReact(emoji) },
-                            shape = CircleShape,
-                            color = if (isActive) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                Color.Transparent
-                            }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(text = emoji, fontSize = 22.sp)
-                            }
+                quickEmojis.forEach { emoji ->
+                    val isActive = message.reactions.any { it.emoji == emoji && it.isSelectedByMe }
+                    Surface(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable { onReact(emoji) },
+                        shape = CircleShape,
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(text = emoji, fontSize = 22.sp)
                         }
                     }
                 }
             }
-
-            MessageSheetAction(Icons.AutoMirrored.Rounded.Reply, "Reply", onClick = onReply)
-            if (message.content is MessageContent.Text) {
-                MessageSheetAction(Icons.Rounded.ContentCopy, "Copy Text", onClick = onCopy)
-            }
-            if (message.isFromMe && message.content is MessageContent.Text) {
-                MessageSheetAction(Icons.Rounded.Edit, "Edit", onClick = onEdit)
-            }
-            MessageSheetAction(
-                Icons.Rounded.PushPin,
-                if (message.isPinned) "Unpin Message" else "Pin Message",
-                onClick = onPinToggle
-            )
-            if (allowForward) {
-                MessageSheetAction(Icons.AutoMirrored.Rounded.Forward, "Forward", onClick = onForward)
-            }
-            MessageSheetAction(Icons.Rounded.CheckBox, "Select", onClick = onSelect)
-            MessageSheetAction(
-                icon = Icons.Rounded.DeleteOutline,
-                label = "Delete",
-                tint = MaterialTheme.colorScheme.error,
-                onClick = onDelete
-            )
         }
+
+        MessageSheetAction(Icons.AutoMirrored.Rounded.Reply, "Reply", onClick = onReply)
+        if (message.content is MessageContent.Text) {
+            MessageSheetAction(Icons.Rounded.ContentCopy, "Copy Text", onClick = onCopy)
+        }
+        if (message.isFromMe && message.content is MessageContent.Text) {
+            MessageSheetAction(Icons.Rounded.Edit, "Edit", onClick = onEdit)
+        }
+        MessageSheetAction(
+            Icons.Rounded.PushPin,
+            if (message.isPinned) "Unpin Message" else "Pin Message",
+            onClick = onPinToggle
+        )
+        if (allowForward) {
+            MessageSheetAction(Icons.AutoMirrored.Rounded.Forward, "Forward", onClick = onForward)
+        }
+        MessageSheetAction(Icons.Rounded.CheckBox, "Select", onClick = onSelect)
+        MessageSheetAction(
+            icon = Icons.Rounded.DeleteOutline,
+            label = "Delete",
+            tint = MaterialTheme.colorScheme.error,
+            onClick = onDelete
+        )
     }
 }
 
@@ -754,48 +829,59 @@ fun ForwardMessageSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(text = "Forward to...", style = MaterialTheme.typography.titleLarge)
+        ForwardMessageSheetContent(
+            targets = targets,
+            onSelectTarget = onSelectTarget
+        )
+    }
+}
 
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(targets, key = { it.id }) { target ->
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectTarget(target) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
+@Composable
+internal fun ForwardMessageSheetContent(
+    targets: List<ChatItem>,
+    onSelectTarget: (ChatItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(text = "Forward to...", style = MaterialTheme.typography.titleLarge)
+
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(targets, key = { it.id }) { target ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectTarget(target) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Surface(
+                            modifier = Modifier.size(42.dp),
+                            shape = CircleShape,
+                            color = Color(target.avatarColorHex)
                         ) {
-                            Surface(
-                                modifier = Modifier.size(42.dp),
-                                shape = CircleShape,
-                                color = Color(target.avatarColorHex)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(target.initials, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(target.initials, color = Color.White, fontWeight = FontWeight.Bold)
                             }
-                            Text(
-                                text = target.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
                         }
+                        Text(
+                            text = target.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -814,108 +900,126 @@ fun ChatProfileInfoSheet(
     onOpenMediaGallery: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val mediaCount = messages.count { it.content is MessageContent.Photo }
-    val filesCount = messages.count { it.content is MessageContent.Document }
-    val voiceCount = messages.count { it.content is MessageContent.VoiceNote }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(78.dp),
-                shape = CircleShape,
-                color = Color(chat.avatarColorHex)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = chat.initials,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White
-                    )
-                }
-            }
+        ChatProfileInfoSheetContent(
+            chat = chat,
+            messages = messages,
+            onToggleMute = onToggleMute,
+            onOpenSearch = onOpenSearch,
+            onOpenMediaGallery = onOpenMediaGallery
+        )
+    }
+}
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = chat.title, style = MaterialTheme.typography.titleLarge)
+@Composable
+internal fun ChatProfileInfoSheetContent(
+    chat: ChatItem,
+    messages: List<ChatMessage>,
+    onToggleMute: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenMediaGallery: () -> Unit = {}
+) {
+    val mediaCount = messages.count { it.content is MessageContent.Photo }
+    val filesCount = messages.count { it.content is MessageContent.Document }
+    val voiceCount = messages.count { it.content is MessageContent.VoiceNote }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Surface(
+            modifier = Modifier.size(78.dp),
+            shape = CircleShape,
+            color = Color(chat.avatarColorHex)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (chat.isOnline) "online" else "cloud chat • ${chat.chatType.name.lowercase().replace('_', ' ')}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (chat.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    text = chat.initials,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White
                 )
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = chat.title, style = MaterialTheme.typography.titleLarge)
+            Text(
+                text = if (chat.isOnline) "online" else "cloud chat • ${chat.chatType.name.lowercase().replace('_', ' ')}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (chat.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onToggleMute,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp)
             ) {
-                OutlinedButton(
-                    onClick = onToggleMute,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(
-                        imageVector = if (chat.isMuted) Icons.Rounded.NotificationsActive else Icons.AutoMirrored.Rounded.VolumeOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (chat.isMuted) "Unmute" else "Mute")
-                }
-                OutlinedButton(
-                    onClick = onOpenSearch,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Search")
-                }
+                Icon(
+                    imageVector = if (chat.isMuted) Icons.Rounded.NotificationsActive else Icons.AutoMirrored.Rounded.VolumeOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (chat.isMuted) "Unmute" else "Mute")
             }
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
+            OutlinedButton(
+                onClick = onOpenSearch,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shared Content", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = mediaCount > 0, onClick = onOpenMediaGallery)
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Photos & Media: $mediaCount", style = MaterialTheme.typography.bodyMedium)
-                        if (mediaCount > 0) {
-                            Text(
-                                "View Gallery",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Search")
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Shared Content", style = MaterialTheme.typography.titleMedium)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = mediaCount > 0, onClick = onOpenMediaGallery)
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Photos & Media: $mediaCount", style = MaterialTheme.typography.bodyMedium)
+                    if (mediaCount > 0) {
+                        Text(
+                            "View Gallery",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    Text("Documents & Files: $filesCount", style = MaterialTheme.typography.bodyMedium)
-                    Text("Voice Messages: $voiceCount", style = MaterialTheme.typography.bodyMedium)
                 }
+                Text("Documents & Files: $filesCount", style = MaterialTheme.typography.bodyMedium)
+                Text("Voice Messages: $voiceCount", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

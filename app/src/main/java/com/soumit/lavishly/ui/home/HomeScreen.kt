@@ -63,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -83,7 +82,6 @@ import com.soumit.lavishly.ui.chats.components.FolderFilterRow
 import com.soumit.lavishly.ui.chats.components.StoriesStrip
 import com.soumit.lavishly.ui.chats.components.StoryViewerDialog
 import com.soumit.lavishly.ui.secret.SecretChatContactPickerContent
-import com.soumit.lavishly.ui.theme.LavishlyTheme
 import com.soumit.lavishly.ui.updater.UpdateAvailableHomeBanner
 import kotlinx.coroutines.launch
 
@@ -517,7 +515,7 @@ private fun ChatsHomeContent(
 }
 
 @Composable
-private fun LavishlyDrawerSheet(
+internal fun LavishlyDrawerSheet(
     userDisplayName: String,
     userPhoneNumber: String,
     userInitials: String,
@@ -652,7 +650,7 @@ private fun LavishlyDrawerSheet(
 }
 
 @Composable
-private fun DrawerDestinationSheetContent(
+internal fun DrawerDestinationSheetContent(
     destination: DrawerDestination,
     contacts: List<com.soumit.lavishly.data.chats.ContactItem>,
     onSelectContact: (com.soumit.lavishly.data.chats.ContactItem) -> Unit,
@@ -716,58 +714,5 @@ private fun DrawerDestinationSheetContent(
                 )
             }
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun HomeScreenPreview() {
-    val previewChats = listOf(
-        ChatItem(
-            id = "1",
-            title = "Alex Morgan",
-            lastMessage = "See you at 5!",
-            timestamp = "10:30",
-            unreadCount = 2,
-            isOnline = true
-        )
-    )
-    LavishlyTheme(dynamicColor = false) {
-        HomeScreen(
-            uiState = ChatsUiState(
-                visibleChats = previewChats,
-                folderCounts = mapOf(ChatFolder.UNREAD to 1),
-                totalUnreadCount = 2
-            ),
-            userDisplayName = "Alex Morgan",
-            userPhoneNumber = "+1 202 555 0143",
-            userAvatarColorHex = 0xFF006494L,
-            isDarkTheme = false,
-            onToggleDarkTheme = {},
-            onTabSelected = {},
-            onSearchQueryChange = {},
-            onFolderSelected = {},
-            onToggleArchived = {},
-            onStoryClick = {},
-            onDismissStory = {},
-            onNextStory = {},
-            onStoryReact = {},
-            onChatClick = {},
-            onChatLongPress = {},
-            onDismissChatActions = {},
-            onTogglePin = {},
-            onToggleMute = {},
-            onToggleRead = {},
-            onToggleArchive = {},
-            onDeleteChat = {},
-            onOpenCompose = {},
-            onDismissCompose = {},
-            onSelectContact = {},
-            onOpenSavedMessages = {},
-            onOpenDrawerDestination = {},
-            onDismissDrawerDestination = {},
-            onStatusMessageShown = {},
-            onSignOut = {}
-        )
     }
 }

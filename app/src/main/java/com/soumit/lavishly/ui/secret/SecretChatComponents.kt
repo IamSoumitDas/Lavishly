@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,11 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.soumit.lavishly.data.chats.ContactItem
-import com.soumit.lavishly.ui.theme.LavishlyTheme
 
 val SecretEmerald = Color(0xFF059669)
 val SecretEmeraldSoft = Color(0xFF10B981)
@@ -276,90 +273,104 @@ fun EncryptionKeyIdenticonSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val groupedHex = remember(keyHex) {
-        keyHex.chunked(4).chunked(4).joinToString("\n") { it.joinToString("  ") }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        EncryptionKeyIdenticonSheetContent(
+            peerName = peerName,
+            keyHex = keyHex,
+            onDismiss = onDismiss
+        )
+    }
+}
+
+@Composable
+internal fun EncryptionKeyIdenticonSheetContent(
+    peerName: String,
+    keyHex: String,
+    onDismiss: () -> Unit
+) {
+    val groupedHex = remember(keyHex) {
+        keyHex.chunked(4).chunked(4).joinToString("\n") { it.joinToString("  ") }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp)
+            .padding(bottom = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.EnhancedEncryption,
+                contentDescription = null,
+                tint = SecretEmerald
+            )
+            Text(
+                text = "Encryption Key",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        EncryptionKeyIdenticonGrid(keyHex = keyHex)
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = groupedHex,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(14.dp)
+            )
+        }
+
+        Text(
+            text = "This visualization represents the end-to-end key shared exclusively between your device and $peerName. Compare it with $peerName's screen to verify zero interception.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = SecretEmeraldSoft.copy(alpha = 0.12f),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.EnhancedEncryption,
+                    imageVector = Icons.Rounded.NoPhotography,
                     contentDescription = null,
-                    tint = SecretEmerald
+                    tint = SecretEmerald,
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Encryption Key",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    text = "FLAG_SECURE active: Screenshots & message forwarding are blocked.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SecretEmerald
                 )
             }
+        }
 
-            EncryptionKeyIdenticonGrid(keyHex = keyHex)
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = groupedHex,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
-
-            Text(
-                text = "This visualization represents the end-to-end key shared exclusively between your device and $peerName. Compare it with $peerName's screen to verify zero interception.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = SecretEmeraldSoft.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.NoPhotography,
-                        contentDescription = null,
-                        tint = SecretEmerald,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "FLAG_SECURE active: Screenshots & message forwarding are blocked.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SecretEmerald
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                TextButton(onClick = onDismiss) {
-                    Text("Done")
-                }
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
             }
         }
     }
@@ -373,6 +384,24 @@ fun SelfDestructTimerSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        SelfDestructTimerSheetContent(
+            currentSeconds = currentSeconds,
+            onSelectTimer = onSelectTimer
+        )
+    }
+}
+
+@Composable
+internal fun SelfDestructTimerSheetContent(
+    currentSeconds: Int,
+    onSelectTimer: (Int) -> Unit
+) {
     val options = remember {
         listOf(
             0 to "Off — Keep messages on device",
@@ -383,78 +412,72 @@ fun SelfDestructTimerSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Timer,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Self-Destruct Timer",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Text(
-                text = "New messages sent in this secret chat automatically burn and vanish when the countdown expires.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(
+                imageVector = Icons.Rounded.Timer,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
             )
+            Text(
+                text = "Self-Destruct Timer",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
 
-            Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "New messages sent in this secret chat automatically burn and vanish when the countdown expires.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-            options.forEach { (seconds, label) ->
-                val selected = seconds == currentSeconds
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelectTimer(seconds) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
+        Spacer(modifier = Modifier.height(2.dp))
+
+        options.forEach { (seconds, label) ->
+            val selected = seconds == currentSeconds
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onSelectTimer(seconds) },
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
                         }
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -569,30 +592,6 @@ fun SecretChatContactPickerContent(
                     )
                 }
             }
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun SecretIdenticonPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            SecretChatSecurityBanner(
-                selfDestructSeconds = 15,
-                screenshotAlert = "Screenshot attempt blocked by FLAG_SECURE",
-                onOpenKeySheet = {},
-                onOpenTimerSheet = {},
-                onDismissAlert = {}
-            )
-            EncryptionKeyIdenticonGrid(
-                keyHex = "9A4F12C8E03B7D55118A44F90E2B6C7D3A1F8E40B29C6D117E5A3F084C2D9B1E"
-            )
-            Spacer(modifier = Modifier.width(1.dp))
         }
     }
 }

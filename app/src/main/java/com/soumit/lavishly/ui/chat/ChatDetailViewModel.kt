@@ -7,6 +7,7 @@ import com.soumit.lavishly.data.chat.ChatMessagesRepository
 import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chat.PollOption
 import com.soumit.lavishly.data.chat.ReplyPreview
+import com.soumit.lavishly.data.chat.VoiceAudioManager
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
@@ -16,15 +17,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 data class ChatDetailUiState(
     val chat: ChatItem? = null,
@@ -93,13 +96,15 @@ private data class ChatDetailInteraction(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatDetailViewModel(
-    private val messagesRepository: ChatMessagesRepository
+    private val messagesRepository: ChatMessagesRepository,
+    private val voiceAudioManager: VoiceAudioManager? = null
 ) : ViewModel() {
 
     private val activeChatFlow = MutableStateFlow<ChatItem?>(null)
     private val interaction = MutableStateFlow(ChatDetailInteraction())
     private val clockMillisFlow = MutableStateFlow(System.currentTimeMillis())
 
+    private val recordedAmplitudes = mutableListOf<Float>()
     private var recordingJob: Job? = null
     private var voicePlaybackJob: Job? = null
     private var highlightJob: Job? = null
@@ -182,31 +187,42 @@ class ChatDetailViewModel(
         startSelfDestructMonitor()
     }
 
+    fun loadOlderMessages() {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.loadOlderMessages(chat.id)
+    }
+
     private fun startSelfDestructMonitor() {
         if (selfDestructMonitorJob?.isActive == true) return
         selfDestructMonitorJob = viewModelScope.launch {
-            while (true) {
-                delay(250.milliseconds)
-                val now = System.currentTimeMillis()
-                clockMillisFlow.value = now
-                val currentChat = activeChatFlow.value ?: continue
-                val currentMessages = uiState.value.messages
-                val alreadyBurning = interaction.value.burningMessageIds
-                val newlyExpired = currentMessages.filter { msg ->
-                    val destructAt = msg.destructAtEpochMillis
-                    destructAt != null && destructAt <= now && msg.id !in alreadyBurning
-                }
-                if (newlyExpired.isNotEmpty()) {
-                    val expiredIds = newlyExpired.map { it.id }.toSet()
-                    interaction.update { it.copy(burningMessageIds = it.burningMessageIds + expiredIds) }
-                    launch {
-                        delay(420.milliseconds)
-                        messagesRepository.deleteMessages(currentChat.id, expiredIds)
-                        interaction.update { it.copy(burningMessageIds = it.burningMessageIds - expiredIds) }
-                        syncLatestMessageSummary(currentChat.id)
+            activeMessagesFlow
+                .map { messages -> messages.any { it.destructAtEpochMillis != null } }
+                .distinctUntilChanged()
+                .collectLatest { hasExpiringMessages ->
+                    if (!hasExpiringMessages) return@collectLatest
+                    while (true) {
+                        delay(250.milliseconds)
+                        val now = System.currentTimeMillis()
+                        clockMillisFlow.value = now
+                        val currentChat = activeChatFlow.value ?: continue
+                        val currentMessages = uiState.value.messages
+                        val alreadyBurning = interaction.value.burningMessageIds
+                        val newlyExpired = currentMessages.filter { msg ->
+                            val destructAt = msg.destructAtEpochMillis
+                            destructAt != null && destructAt <= now && msg.id !in alreadyBurning
+                        }
+                        if (newlyExpired.isNotEmpty()) {
+                            val expiredIds = newlyExpired.map { it.id }.toSet()
+                            interaction.update { it.copy(burningMessageIds = it.burningMessageIds + expiredIds) }
+                            viewModelScope.launch {
+                                delay(420.milliseconds)
+                                messagesRepository.deleteMessages(currentChat.id, expiredIds)
+                                interaction.update { it.copy(burningMessageIds = it.burningMessageIds - expiredIds) }
+                                syncLatestMessageSummary(currentChat.id)
+                            }
+                        }
                     }
                 }
-            }
         }
     }
 
@@ -303,6 +319,52 @@ class ChatDetailViewModel(
         onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
     }
 
+    fun sendPickedPhoto(localPath: String, title: String = "Photo", caption: String = "") {
+        val chat = activeChatFlow.value ?: return
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Photo(
+                title = title,
+                caption = caption,
+                gradientStartHex = 0xFF006494L,
+                gradientEndHex = 0xFF004E75L,
+                localPath = localPath
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun sendPickedDocument(
+        localPath: String,
+        fileName: String,
+        fileSize: String,
+        mimeLabel: String
+    ) {
+        val chat = activeChatFlow.value ?: return
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Document(
+                fileName = fileName,
+                fileSize = fileSize,
+                mimeLabel = mimeLabel,
+                localPath = localPath
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
     fun createAndSendPoll(question: String, options: List<String>, isAnonymous: Boolean) {
         val chat = activeChatFlow.value ?: return
         val cleanedQuestion = question.trim()
@@ -328,6 +390,11 @@ class ChatDetailViewModel(
     fun startVoiceRecording() {
         if (interaction.value.isRecordingVoice) return
         recordingJob?.cancel()
+        recordedAmplitudes.clear()
+        if (voiceAudioManager != null && !voiceAudioManager.startRecording()) {
+            interaction.update { it.copy(snackbarMessage = "Unable to access microphone for voice recording") }
+            return
+        }
         interaction.update {
             it.copy(
                 isRecordingVoice = true,
@@ -336,9 +403,16 @@ class ChatDetailViewModel(
             )
         }
         recordingJob = viewModelScope.launch {
+            var ticks = 0
             while (true) {
-                delay(1.seconds)
-                interaction.update { it.copy(recordingSeconds = it.recordingSeconds + 1) }
+                delay(200.milliseconds)
+                ticks++
+                voiceAudioManager?.let {
+                    recordedAmplitudes.add(it.currentNormalizedAmplitude())
+                }
+                if (ticks % 5 == 0) {
+                    interaction.update { it.copy(recordingSeconds = it.recordingSeconds + 1) }
+                }
             }
         }
     }
@@ -346,18 +420,35 @@ class ChatDetailViewModel(
     fun cancelVoiceRecording() {
         recordingJob?.cancel()
         recordingJob = null
+        recordedAmplitudes.clear()
+        voiceAudioManager?.cancelRecording()
         interaction.update { it.copy(isRecordingVoice = false, recordingSeconds = 0) }
     }
 
     fun sendVoiceRecording() {
         val chat = activeChatFlow.value ?: return
-        val seconds = interaction.value.recordingSeconds.coerceAtLeast(1)
-        cancelVoiceRecording()
+        recordingJob?.cancel()
+        recordingJob = null
+        val recorded = voiceAudioManager?.stopRecording()
+        val fallbackSeconds = interaction.value.recordingSeconds
+        val sampledWaveform = normalizeWaveform(recordedAmplitudes.toList())
+        recordedAmplitudes.clear()
+        interaction.update { it.copy(isRecordingVoice = false, recordingSeconds = 0) }
 
-        val waveform = List(14) { Random.nextFloat() * 0.7f + 0.25f }
+        if (voiceAudioManager != null && recorded == null) {
+            interaction.update { it.copy(snackbarMessage = "Voice recording was too short") }
+            return
+        }
+
+        val seconds = (recorded?.durationSeconds ?: fallbackSeconds).coerceAtLeast(1)
+        val waveform = sampledWaveform ?: List(14) { Random.nextFloat() * 0.7f + 0.25f }
         val sent = messagesRepository.sendContentMessage(
             chatId = chat.id,
-            content = MessageContent.VoiceNote(durationSeconds = seconds, waveform = waveform),
+            content = MessageContent.VoiceNote(
+                durationSeconds = seconds,
+                waveform = waveform,
+                localPath = recorded?.filePath
+            ),
             selfDestructSeconds = activeTimerSeconds(chat)
         )
         onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
@@ -371,6 +462,31 @@ class ChatDetailViewModel(
             return
         }
         stopVoicePlayback()
+
+        val localPath = content.localPath
+        if (voiceAudioManager != null && localPath != null) {
+            val started = voiceAudioManager.startPlayback(localPath) {
+                voicePlaybackJob?.cancel()
+                voicePlaybackJob = null
+                interaction.update { it.copy(playingVoiceMessageId = null, playingVoiceProgress = 0f) }
+            }
+            if (!started) {
+                interaction.update { it.copy(snackbarMessage = "Voice note audio is still downloading") }
+                return
+            }
+            interaction.update {
+                it.copy(playingVoiceMessageId = message.id, playingVoiceProgress = 0f)
+            }
+            voicePlaybackJob = viewModelScope.launch {
+                while (interaction.value.playingVoiceMessageId == message.id) {
+                    delay(80.milliseconds)
+                    val progress = voiceAudioManager.playbackProgress()
+                    interaction.update { it.copy(playingVoiceProgress = progress) }
+                }
+            }
+            return
+        }
+
         interaction.update {
             it.copy(playingVoiceMessageId = message.id, playingVoiceProgress = 0f)
         }
@@ -387,7 +503,24 @@ class ChatDetailViewModel(
     private fun stopVoicePlayback() {
         voicePlaybackJob?.cancel()
         voicePlaybackJob = null
+        voiceAudioManager?.stopPlayback()
         interaction.update { it.copy(playingVoiceMessageId = null, playingVoiceProgress = 0f) }
+    }
+
+    private fun normalizeWaveform(samples: List<Float>): List<Float>? {
+        if (samples.isEmpty()) return null
+        val targetCount = 14
+        return List(targetCount) { idx ->
+            val start = (idx * samples.size) / targetCount
+            val end = (((idx + 1) * samples.size) / targetCount).coerceAtLeast(start + 1).coerceAtMost(samples.size)
+            val slice = samples.subList(start, end)
+            (slice.average().toFloat()).coerceIn(0.2f, 1.0f)
+        }
+    }
+
+    override fun onCleared() {
+        voiceAudioManager?.cancelRecording()
+        voiceAudioManager?.stopPlayback()
     }
 
     fun openAttachmentSheet() {
@@ -527,11 +660,10 @@ class ChatDetailViewModel(
 
     fun forwardMessageTo(targetChat: ChatItem) {
         val sourceMessage = uiState.value.forwardingMessage ?: return
-        val fromName = if (sourceMessage.isFromMe) "You" else sourceMessage.senderName
-        val forwarded = messagesRepository.sendContentMessage(
-            chatId = targetChat.id,
-            content = sourceMessage.content,
-            forwardedFrom = fromName
+        val forwarded = messagesRepository.forwardMessage(
+            targetChatId = targetChat.id,
+            sourceChatId = sourceMessage.chatId,
+            sourceMessage = sourceMessage
         )
         onChatSummaryChanged?.invoke(
             targetChat.id,

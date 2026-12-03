@@ -1,5 +1,9 @@
 package com.soumit.lavishly.ui.lock
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -45,12 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.soumit.lavishly.ui.theme.LavishlyTheme
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -69,14 +74,32 @@ fun PasscodeLockScreen(
     onUnlocked: () -> Unit = {},
     onPinCreated: (String) -> Unit = {},
     onCancelSetup: () -> Unit = {},
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {},
+    onVerifyPin: ((String) -> Boolean)? = null
 ) {
     var enteredPin by remember(mode) { mutableStateOf("") }
     var firstStepPin by remember(mode) { mutableStateOf<String?>(null) }
     var errorMessage by remember(mode) { mutableStateOf<String?>(null) }
+    var hasAutoPromptedBiometric by remember(mode) { mutableStateOf(false) }
     val shakeOffset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val fragmentActivity = remember(context) { context.findFragmentActivity() }
+
+    val biometricAvailable = remember(context, fragmentActivity, biometricEnabled, mode) {
+        if (mode != PasscodeMode.UNLOCK || !biometricEnabled || fragmentActivity == null) {
+            false
+        } else {
+            runCatching {
+                val manager = BiometricManager.from(context)
+                manager.canAuthenticate(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+                ) == BiometricManager.BIOMETRIC_SUCCESS
+            }.getOrDefault(false)
+        }
+    }
 
     fun triggerErrorShake(message: String) {
         errorMessage = message
@@ -91,11 +114,58 @@ fun PasscodeLockScreen(
         }
     }
 
+    fun launchBiometricPrompt() {
+        val activity = fragmentActivity
+        if (activity == null || !biometricAvailable) {
+            triggerErrorShake("Biometrics unavailable on this device.")
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(context)
+        val prompt = BiometricPrompt(
+            activity,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    errorMessage = null
+                    onUnlocked()
+                }
+
+                override fun onAuthenticationFailed() {
+                    errorMessage = "Biometric not recognized. Try again."
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                        errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        errorMessage = errString.toString()
+                    }
+                }
+            }
+        )
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Lavishly")
+            .setSubtitle("Use your fingerprint or face to unlock")
+            .setNegativeButtonText("Use Passcode")
+            .build()
+        prompt.authenticate(promptInfo)
+    }
+
+    LaunchedEffect(mode, biometricAvailable) {
+        if (mode == PasscodeMode.UNLOCK && biometricAvailable && !hasAutoPromptedBiometric) {
+            hasAutoPromptedBiometric = true
+            launchBiometricPrompt()
+        }
+    }
+
     LaunchedEffect(enteredPin) {
         if (enteredPin.length == 4) {
             when (mode) {
                 PasscodeMode.UNLOCK -> {
-                    if (enteredPin == expectedPin) {
+                    val isValid = onVerifyPin?.invoke(enteredPin)
+                        ?: (expectedPin.isNotEmpty() && enteredPin == expectedPin)
+                    if (isValid) {
                         onUnlocked()
                     } else {
                         triggerErrorShake("Incorrect passcode. Try again.")
@@ -257,7 +327,7 @@ fun PasscodeLockScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                         if (mode == PasscodeMode.UNLOCK && biometricEnabled) {
                             KeypadActionButton(
-                                onClick = onUnlocked,
+                                onClick = { launchBiometricPrompt() },
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Icon(
@@ -309,6 +379,12 @@ fun PasscodeLockScreen(
     }
 }
 
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
+
 @Composable
 private fun KeypadDigitButton(
     digit: String,
@@ -355,17 +431,5 @@ private fun KeypadActionButton(
         Box(contentAlignment = Alignment.Center) {
             content()
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun PasscodeLockPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        PasscodeLockScreen(
-            mode = PasscodeMode.UNLOCK,
-            expectedPin = "1234",
-            biometricEnabled = true
-        )
     }
 }

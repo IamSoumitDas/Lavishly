@@ -91,6 +91,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.soumit.lavishly.data.auth.AuthStep
 import com.soumit.lavishly.data.auth.CodeDeliveryType
 import com.soumit.lavishly.data.auth.CountryCode
@@ -129,6 +133,20 @@ fun LoginHeroCard(
             }
             title = "Check your messages"
             subtitle = "We sent a ${authStep.codeLength}-digit verification code to ${authStep.phoneNumber}."
+            icon = Icons.Rounded.MarkEmailRead
+        }
+
+        is AuthStep.WaitEmailAddress -> {
+            badgeLabel = "Email Setup"
+            title = "Add login email"
+            subtitle = "Telegram requires an email address to send verification codes for ${authStep.phoneNumber}."
+            icon = Icons.Rounded.MarkEmailRead
+        }
+
+        is AuthStep.WaitEmailCode -> {
+            badgeLabel = "Email Verification"
+            title = "Check your inbox"
+            subtitle = "Enter the ${authStep.codeLength}-digit code sent to ${authStep.emailPattern}."
             icon = Icons.Rounded.MarkEmailRead
         }
 
@@ -552,7 +570,7 @@ private fun AnimatedQrMatrixCard(
         MaterialTheme.colorScheme.onSurface
     }
     val accentColor = MaterialTheme.colorScheme.primary
-    val matrix = remember(token) { buildDeterministicQrMatrix(token, size = 21) }
+    val matrix = remember(token) { buildZxingQrMatrix(token) }
 
     Surface(
         modifier = Modifier.size(204.dp),
@@ -563,27 +581,29 @@ private fun AnimatedQrMatrixCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val count = matrix.size
-                val cellSize = size.width / count
-                val dotRadius = cellSize * 0.28f
+                if (count > 0) {
+                    val cellSize = size.width / count
+                    val dotRadius = cellSize * 0.24f
 
-                for (r in 0 until count) {
-                    for (c in 0 until count) {
-                        if (matrix[r][c]) {
-                            val isFinder = (r < 7 && c < 7) ||
-                                (r < 7 && c >= count - 7) ||
-                                (r >= count - 7 && c < 7)
-                            val color = if (isFinder) accentColor else moduleColor
-                            drawRoundRect(
-                                color = color,
-                                topLeft = Offset(c * cellSize + 0.6f, r * cellSize + 0.6f),
-                                size = Size(cellSize - 1.2f, cellSize - 1.2f),
-                                cornerRadius = CornerRadius(dotRadius, dotRadius)
-                            )
+                    for (r in 0 until count) {
+                        for (c in 0 until count) {
+                            if (matrix[r][c]) {
+                                val isFinder = (r < 7 && c < 7) ||
+                                    (r < 7 && c >= count - 7) ||
+                                    (r >= count - 7 && c < 7)
+                                val color = if (isFinder) accentColor else moduleColor
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(c * cellSize + 0.4f, r * cellSize + 0.4f),
+                                    size = Size(cellSize - 0.8f, cellSize - 0.8f),
+                                    cornerRadius = CornerRadius(dotRadius, dotRadius)
+                                )
+                            }
                         }
                     }
                 }
@@ -606,17 +626,18 @@ private fun AnimatedQrMatrixCard(
             }
 
             Surface(
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(34.dp),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 4.dp
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                shadowElevation = 3.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -624,38 +645,22 @@ private fun AnimatedQrMatrixCard(
     }
 }
 
-private fun buildDeterministicQrMatrix(seed: String, size: Int): Array<BooleanArray> {
-    val grid = Array(size) { BooleanArray(size) }
-
-    fun drawFinder(top: Int, left: Int) {
-        for (r in 0 until 7) {
-            for (c in 0 until 7) {
-                val onBorder = r == 0 || r == 6 || c == 0 || c == 6
-                val inCenter = r in 2..4 && c in 2..4
-                grid[top + r][left + c] = onBorder || inCenter
+private fun buildZxingQrMatrix(content: String): Array<BooleanArray> {
+    val payload = content.ifBlank { "tg://login?token=lavishly" }
+    return runCatching {
+        val hints = mapOf(
+            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H,
+            EncodeHintType.MARGIN to 0
+        )
+        val bitMatrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 0, 0, hints)
+        Array(bitMatrix.height) { y ->
+            BooleanArray(bitMatrix.width) { x ->
+                bitMatrix.get(x, y)
             }
         }
+    }.getOrElse {
+        Array(21) { BooleanArray(21) }
     }
-
-    drawFinder(0, 0)
-    drawFinder(0, size - 7)
-    drawFinder(size - 7, 0)
-
-    var hash = seed.hashCode()
-    for (r in 0 until size) {
-        for (c in 0 until size) {
-            val inFinderZone = (r < 8 && c < 8) ||
-                (r < 8 && c >= size - 8) ||
-                (r >= size - 8 && c < 8)
-            val inCenterBadge = r in (size / 2 - 2)..(size / 2 + 2) &&
-                c in (size / 2 - 2)..(size / 2 + 2)
-            if (!inFinderZone && !inCenterBadge) {
-                hash = hash * 1664525 + 1013904223 + (r * 31 + c)
-                grid[r][c] = (hash and 1) == 0
-            }
-        }
-    }
-    return grid
 }
 
 @Composable
@@ -751,6 +756,153 @@ fun OtpVerificationStep(
 
         PrimaryActionButton(
             text = "Verify Code",
+            isLoading = isLoading,
+            onClick = onSubmit
+        )
+    }
+}
+
+@Composable
+fun EmailAddressStep(
+    emailAddress: String,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onEmailChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onBackToPhone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ElevatedCard(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ),
+            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                OutlinedTextField(
+                    value = emailAddress,
+                    onValueChange = onEmailChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Email address") },
+                    placeholder = { Text("you@example.com") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.MarkEmailRead,
+                            contentDescription = null
+                        )
+                    },
+                    isError = errorMessage != null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+
+                InlineErrorBanner(errorMessage = errorMessage)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onBackToPhone) {
+                        Text("Switch account")
+                    }
+                }
+            }
+        }
+
+        PrimaryActionButton(
+            text = "Send Email Code",
+            isLoading = isLoading,
+            onClick = onSubmit
+        )
+    }
+}
+
+@Composable
+fun EmailCodeStep(
+    emailPattern: String,
+    emailCode: String,
+    codeLength: Int,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onCodeChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onBackToPhone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ElevatedCard(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ),
+            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Email Verification Code",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = emailPattern,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    TextButton(onClick = onBackToPhone) {
+                        Text("Back")
+                    }
+                }
+
+                SegmentedOtpInput(
+                    code = emailCode,
+                    length = codeLength,
+                    isError = errorMessage != null,
+                    onCodeChange = onCodeChange,
+                    onDone = onSubmit
+                )
+
+                InlineErrorBanner(errorMessage = errorMessage)
+            }
+        }
+
+        PrimaryActionButton(
+            text = "Verify Email Code",
             isLoading = isLoading,
             onClick = onSubmit
         )

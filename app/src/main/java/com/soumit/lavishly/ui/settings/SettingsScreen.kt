@@ -50,7 +50,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soumit.lavishly.data.settings.ThemeMode
@@ -60,7 +59,6 @@ import com.soumit.lavishly.ui.settings.components.DataStorageSheet
 import com.soumit.lavishly.ui.settings.components.EditProfileSheet
 import com.soumit.lavishly.ui.settings.components.NotificationsSettingsSheet
 import com.soumit.lavishly.ui.settings.components.PrivacySecuritySheet
-import com.soumit.lavishly.ui.theme.LavishlyTheme
 import com.soumit.lavishly.ui.updater.AppUpdaterUiState
 
 @Composable
@@ -627,26 +625,4 @@ private fun SettingsRowDivider() {
         modifier = Modifier.padding(start = 70.dp, end = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     )
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun SettingsScreenPreview() {
-    LavishlyTheme(dynamicColor = false) {
-        SettingsScreen(
-            uiState = SettingsUiState(),
-            isDarkTheme = false,
-            onEditProfileClick = {},
-            onAppearanceClick = {},
-            onNotificationsClick = {},
-            onPrivacyClick = {},
-            onStorageClick = {},
-            onToggleDarkThemeQuick = {},
-            onToggleDynamicColorQuick = {},
-            onSavedMessagesClick = {},
-            onFoldersInfoClick = {},
-            onAboutClick = {},
-            onSignOut = {}
-        )
-    }
 }

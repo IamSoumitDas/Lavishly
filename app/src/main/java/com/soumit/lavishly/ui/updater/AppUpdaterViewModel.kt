@@ -3,7 +3,10 @@ package com.soumit.lavishly.ui.updater
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.security.MessageDigest
 
 data class AppUpdaterUiState(
     val currentVersion: String = "1.0",
@@ -49,10 +53,10 @@ data class AppUpdaterUiState(
 }
 
 class AppUpdaterViewModel(
-    application: Application
+    application: Application,
+    private val repository: AppUpdateRepository = GitHubReleaseRepository()
 ) : AndroidViewModel(application) {
 
-    private val repository: AppUpdateRepository = GitHubReleaseRepository()
     private val prefs = application.getSharedPreferences("lavishly_updater", Context.MODE_PRIVATE)
 
     private val installedVersion: String = runCatching {
@@ -174,7 +178,11 @@ class AppUpdaterViewModel(
                 )
             }
 
-            val result = repository.downloadApk(apkUrl, destFile) { downloaded, total ->
+            val result = repository.downloadApk(
+                url = apkUrl,
+                destinationFile = destFile,
+                expectedSha256 = release.expectedSha256
+            ) { downloaded, total ->
                 val effectiveTotal = if (total > 0L) total else release.apkSizeBytes
                 val fraction = if (effectiveTotal > 0L) {
                     (downloaded.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f)
@@ -195,6 +203,18 @@ class AppUpdaterViewModel(
 
             result.fold(
                 onSuccess = { downloadedFile ->
+                    if (!verifyApkSigningCertificate(ctx, downloadedFile)) {
+                        downloadedFile.delete()
+                        _uiState.update {
+                            it.copy(
+                                status = UpdaterStatus.Error(
+                                    "Update verification failed: APK signing certificate does not match this app."
+                                )
+                            )
+                        }
+                        return@fold
+                    }
+
                     val needsPerm = !canRequestInstallPackages()
                     _uiState.update {
                         it.copy(
@@ -248,6 +268,18 @@ class AppUpdaterViewModel(
         }
 
         val apkFile = ready.apkFile ?: return
+        val ctx = getApplication<Application>()
+        if (!verifyApkSigningCertificate(ctx, apkFile)) {
+            apkFile.delete()
+            _uiState.update {
+                it.copy(
+                    status = UpdaterStatus.Error(
+                        "Update verification failed: APK signing certificate does not match this app."
+                    )
+                )
+            }
+            return
+        }
         launchApkInstaller(apkFile)
     }
 
@@ -322,6 +354,49 @@ class AppUpdaterViewModel(
 
     private fun canRequestInstallPackages(): Boolean {
         return getApplication<Application>().packageManager.canRequestPackageInstalls()
+    }
+
+    private fun verifyApkSigningCertificate(context: Context, apkFile: File): Boolean {
+        if (!apkFile.exists() || !apkFile.isFile) return false
+        return runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+                ?: return false
+            if (archiveInfo.packageName != context.packageName) {
+                return false
+            }
+            val installedDigests = extractSigningDigests(installedInfo)
+            val archiveDigests = extractSigningDigests(archiveInfo)
+            installedDigests.isNotEmpty() &&
+                archiveDigests.isNotEmpty() &&
+                archiveDigests.any { it in installedDigests }
+        }.getOrDefault(false)
+    }
+
+    private fun extractSigningDigests(pkgInfo: PackageInfo): Set<String> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val rawSignatures: Array<android.content.pm.Signature>? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signingInfo = pkgInfo.signingInfo
+                signingInfo?.apkContentsSigners ?: signingInfo?.signingCertificateHistory
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.signatures
+            }
+        return rawSignatures
+            ?.map { sig ->
+                digest.reset()
+                digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }
+            ?.toSet()
+            .orEmpty()
     }
 
     private fun launchApkInstaller(apkFile: File) {

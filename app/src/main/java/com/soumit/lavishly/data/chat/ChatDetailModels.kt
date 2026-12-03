@@ -9,18 +9,21 @@ sealed interface MessageContent {
         val title: String,
         val caption: String = "",
         val gradientStartHex: Long,
-        val gradientEndHex: Long
+        val gradientEndHex: Long,
+        val localPath: String? = null
     ) : MessageContent
 
     data class Document(
         val fileName: String,
         val fileSize: String,
-        val mimeLabel: String = "PDF"
+        val mimeLabel: String = "PDF",
+        val localPath: String? = null
     ) : MessageContent
 
     data class VoiceNote(
         val durationSeconds: Int,
-        val waveform: List<Float>
+        val waveform: List<Float>,
+        val localPath: String? = null
     ) : MessageContent
 
     data class Poll(

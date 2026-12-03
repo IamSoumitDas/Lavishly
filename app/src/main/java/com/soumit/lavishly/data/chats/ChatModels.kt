@@ -42,7 +42,8 @@ data class ChatItem(
     val avatarColorHex: Long = 0xFF006494L,
     val lastMessageFromMe: Boolean = false,
     val selfDestructSeconds: Int = 0,
-    val encryptionKeyHex: String? = null
+    val encryptionKeyHex: String? = null,
+    val avatarPath: String? = null
 ) {
     val initials: String
         get() = title
@@ -72,7 +73,8 @@ data class ContactItem(
     val statusText: String,
     val phoneNumber: String,
     val avatarColorHex: Long,
-    val isOnline: Boolean = false
+    val isOnline: Boolean = false,
+    val avatarPath: String? = null
 ) {
     val initials: String
         get() = name

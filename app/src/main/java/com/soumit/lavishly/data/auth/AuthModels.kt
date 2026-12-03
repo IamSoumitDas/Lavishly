@@ -21,6 +21,18 @@ sealed interface AuthStep {
         val resendTimeoutSeconds: Int = 60
     ) : AuthStep
 
+    data class WaitEmailAddress(
+        val phoneNumber: String,
+        val allowAppleId: Boolean = false,
+        val allowGoogleId: Boolean = false
+    ) : AuthStep
+
+    data class WaitEmailCode(
+        val phoneNumber: String,
+        val emailPattern: String,
+        val codeLength: Int = 6
+    ) : AuthStep
+
     data class WaitPassword(
         val phoneNumber: String,
         val passwordHint: String,
@@ -36,6 +48,8 @@ sealed interface AuthStep {
     data class Authenticated(
         val userDisplayName: String,
         val phoneNumber: String,
-        val avatarColorHex: Long = 0xFF006494
+        val avatarColorHex: Long = 0xFF006494,
+        val username: String = "",
+        val bio: String = ""
     ) : AuthStep
 }

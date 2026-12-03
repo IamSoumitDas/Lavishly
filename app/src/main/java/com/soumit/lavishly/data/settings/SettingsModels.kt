@@ -2,6 +2,7 @@ package com.soumit.lavishly.data.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import com.soumit.lavishly.data.security.DeviceCrypto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,7 +55,8 @@ data class NotificationPreferences(
 data class PrivacyPreferences(
     val passcodeLockEnabled: Boolean = false,
     val passcodePin: String = "",
-    val biometricUnlockEnabled: Boolean = true
+    val biometricUnlockEnabled: Boolean = true,
+    val hasPasscodeSet: Boolean = passcodePin.length == 4
 )
 
 data class StoragePreferences(
@@ -96,7 +98,13 @@ data class AppSettingsState(
 interface SettingsRepository {
     val settings: StateFlow<AppSettingsState>
 
-    fun syncFromAuth(displayName: String, phoneNumber: String, avatarColorHex: Long)
+    fun syncFromAuth(
+        displayName: String,
+        phoneNumber: String,
+        avatarColorHex: Long,
+        username: String = "",
+        bio: String = ""
+    )
     fun updateProfile(displayName: String, username: String, bio: String, avatarColorHex: Long)
     fun updateThemeMode(mode: ThemeMode)
     fun updateDynamicColor(enabled: Boolean)
@@ -104,6 +112,9 @@ interface SettingsRepository {
     fun updateBubbleCornerRadius(radiusDp: Int)
     fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences)
     fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences)
+    fun setPasscodePin(pin: String)
+    fun clearPasscodePin()
+    fun verifyPasscode(pin: String): Boolean
     fun updateStorage(transform: (StoragePreferences) -> StoragePreferences)
     fun refreshStorageUsage()
     fun clearCache()
@@ -122,13 +133,21 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         refreshStorageUsage()
     }
 
-    override fun syncFromAuth(displayName: String, phoneNumber: String, avatarColorHex: Long) {
+    override fun syncFromAuth(
+        displayName: String,
+        phoneNumber: String,
+        avatarColorHex: Long,
+        username: String,
+        bio: String
+    ) {
         _settings.update { state ->
             state.copy(
                 profile = state.profile.copy(
                     displayName = displayName,
                     phoneNumber = phoneNumber,
-                    avatarColorHex = avatarColorHex
+                    avatarColorHex = avatarColorHex,
+                    username = username.ifBlank { state.profile.username },
+                    bio = bio.ifBlank { state.profile.bio }
                 )
             )
         }
@@ -202,11 +221,53 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
             val next = transform(state.privacy)
             prefs.edit {
                 putBoolean(KEY_PASSCODE_ENABLED, next.passcodeLockEnabled)
-                putString(KEY_PASSCODE_PIN, next.passcodePin)
                 putBoolean(KEY_BIOMETRIC_ENABLED, next.biometricUnlockEnabled)
             }
             state.copy(privacy = next)
         }
+    }
+
+    override fun setPasscodePin(pin: String) {
+        val hashed = DeviceCrypto.hashPin(pin)
+        prefs.edit {
+            putBoolean(KEY_PASSCODE_ENABLED, true)
+            putString(KEY_PASSCODE_HASH, hashed.hashBase64)
+            putString(KEY_PASSCODE_SALT, hashed.saltBase64)
+            remove(KEY_PASSCODE_PIN_LEGACY)
+        }
+        _settings.update { state ->
+            state.copy(
+                privacy = state.privacy.copy(
+                    passcodeLockEnabled = true,
+                    passcodePin = "",
+                    hasPasscodeSet = true
+                )
+            )
+        }
+    }
+
+    override fun clearPasscodePin() {
+        prefs.edit {
+            putBoolean(KEY_PASSCODE_ENABLED, false)
+            remove(KEY_PASSCODE_HASH)
+            remove(KEY_PASSCODE_SALT)
+            remove(KEY_PASSCODE_PIN_LEGACY)
+        }
+        _settings.update { state ->
+            state.copy(
+                privacy = state.privacy.copy(
+                    passcodeLockEnabled = false,
+                    passcodePin = "",
+                    hasPasscodeSet = false
+                )
+            )
+        }
+    }
+
+    override fun verifyPasscode(pin: String): Boolean {
+        val hash = prefs.getString(KEY_PASSCODE_HASH, null).orEmpty()
+        val salt = prefs.getString(KEY_PASSCODE_SALT, null).orEmpty()
+        return DeviceCrypto.verifyPin(pin, hash, salt)
     }
 
     override fun updateStorage(transform: (StoragePreferences) -> StoragePreferences) {
@@ -257,6 +318,21 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.SYSTEM
 
+        // Migrate any legacy plaintext PIN into salted PBKDF2 hash
+        val legacyPin = prefs.getString(KEY_PASSCODE_PIN_LEGACY, null).orEmpty()
+        if (legacyPin.length == 4) {
+            val hashed = DeviceCrypto.hashPin(legacyPin)
+            prefs.edit {
+                putString(KEY_PASSCODE_HASH, hashed.hashBase64)
+                putString(KEY_PASSCODE_SALT, hashed.saltBase64)
+                remove(KEY_PASSCODE_PIN_LEGACY)
+            }
+        }
+
+        val hasPasscodeHash = !prefs.getString(KEY_PASSCODE_HASH, null).isNullOrBlank() &&
+            !prefs.getString(KEY_PASSCODE_SALT, null).isNullOrBlank()
+        val passcodeEnabled = prefs.getBoolean(KEY_PASSCODE_ENABLED, false) && hasPasscodeHash
+
         return AppSettingsState(
             profile = UserProfile(
                 username = prefs.getString(KEY_USERNAME, "").orEmpty(),
@@ -278,9 +354,10 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                 messagePreview = prefs.getBoolean(KEY_NOTIF_PREVIEW, true)
             ),
             privacy = PrivacyPreferences(
-                passcodeLockEnabled = prefs.getBoolean(KEY_PASSCODE_ENABLED, false),
-                passcodePin = prefs.getString(KEY_PASSCODE_PIN, "").orEmpty(),
-                biometricUnlockEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true)
+                passcodeLockEnabled = passcodeEnabled,
+                passcodePin = "",
+                biometricUnlockEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true),
+                hasPasscodeSet = hasPasscodeHash
             ),
             storage = StoragePreferences(
                 autoDownloadMobile = prefs.getBoolean(KEY_AUTO_MOBILE, false),
@@ -325,7 +402,9 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         const val KEY_NOTIF_VIBRATE = "notif_vibrate"
         const val KEY_NOTIF_PREVIEW = "notif_preview"
         const val KEY_PASSCODE_ENABLED = "privacy_passcode_enabled"
-        const val KEY_PASSCODE_PIN = "privacy_passcode_pin"
+        const val KEY_PASSCODE_PIN_LEGACY = "privacy_passcode_pin"
+        const val KEY_PASSCODE_HASH = "privacy_passcode_hash"
+        const val KEY_PASSCODE_SALT = "privacy_passcode_salt"
         const val KEY_BIOMETRIC_ENABLED = "privacy_biometric_enabled"
         const val KEY_AUTO_MOBILE = "storage_auto_mobile"
         const val KEY_AUTO_WIFI = "storage_auto_wifi"

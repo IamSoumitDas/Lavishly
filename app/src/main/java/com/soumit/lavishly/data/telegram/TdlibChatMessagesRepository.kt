@@ -10,8 +10,19 @@ import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
 import dev.g000sha256.tdl.TdlResult
 import dev.g000sha256.tdl.dto.FormattedText
+import dev.g000sha256.tdl.dto.InputDocument
+import dev.g000sha256.tdl.dto.InputFileLocal
+import dev.g000sha256.tdl.dto.InputMessageContent
+import dev.g000sha256.tdl.dto.InputMessageDocument
+import dev.g000sha256.tdl.dto.InputMessagePhoto
+import dev.g000sha256.tdl.dto.InputMessagePoll
 import dev.g000sha256.tdl.dto.InputMessageReplyToMessage
 import dev.g000sha256.tdl.dto.InputMessageText
+import dev.g000sha256.tdl.dto.InputMessageVoiceNote
+import dev.g000sha256.tdl.dto.InputPhoto
+import dev.g000sha256.tdl.dto.InputPollOption
+import dev.g000sha256.tdl.dto.InputPollTypeRegular
+import dev.g000sha256.tdl.dto.InputVoiceNote
 import dev.g000sha256.tdl.dto.Message
 import dev.g000sha256.tdl.dto.MessageDocument
 import dev.g000sha256.tdl.dto.MessageLocation
@@ -21,6 +32,7 @@ import dev.g000sha256.tdl.dto.MessageOriginUser
 import dev.g000sha256.tdl.dto.MessagePhoto
 import dev.g000sha256.tdl.dto.MessagePoll
 import dev.g000sha256.tdl.dto.MessageReplyToMessage
+import dev.g000sha256.tdl.dto.MessageSelfDestructTypeTimer
 import dev.g000sha256.tdl.dto.MessageSendOptions
 import dev.g000sha256.tdl.dto.MessageSenderChat
 import dev.g000sha256.tdl.dto.MessageSenderUser
@@ -30,11 +42,11 @@ import dev.g000sha256.tdl.dto.MessageVoiceNote
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
 import dev.g000sha256.tdl.dto.UpdateChatReadOutbox
 import dev.g000sha256.tdl.dto.UpdateDeleteMessages
+import dev.g000sha256.tdl.dto.UpdateFile
 import dev.g000sha256.tdl.dto.UpdateMessageContent
 import dev.g000sha256.tdl.dto.UpdateMessageInteractionInfo
 import dev.g000sha256.tdl.dto.UpdateMessageSendSucceeded
 import dev.g000sha256.tdl.dto.UpdateNewMessage
-import dev.g000sha256.tdl.dto.User
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +58,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,8 +74,11 @@ class TdlibChatMessagesRepository(
     )
     private val rawMessagesByChat = ConcurrentHashMap<Long, LinkedHashMap<Long, Message>>()
     private val lastReadOutboxByChat = ConcurrentHashMap<Long, Long>()
-    private val usersCache = ConcurrentHashMap<Long, User>()
+    private val usersCache get() = tdlibManager.usersCache
     private val chatTitlesCache = ConcurrentHashMap<Long, String>()
+    private val fileIdToChatIds = ConcurrentHashMap<Int, MutableSet<Long>>()
+    private val loadingOlderChats = ConcurrentHashMap.newKeySet<Long>()
+    private val exhaustedHistoryChats = ConcurrentHashMap.newKeySet<Long>()
 
     private val mappedMessagesByChat = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
     private val timeFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -85,9 +101,39 @@ class TdlibChatMessagesRepository(
             }
     }
 
+    override fun loadOlderMessages(chatId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        if (exhaustedHistoryChats.contains(cid) || !loadingOlderChats.add(cid)) return
+        scope.launch {
+            try {
+                val client = tdlibManager.currentClientOrNull() ?: return@launch
+                val bucket = rawMessagesByChat[cid] ?: return@launch
+                val oldestId = synchronized(bucket) { bucket.keys.minOrNull() } ?: return@launch
+                val res = client.getChatHistory(
+                    chatId = cid,
+                    fromMessageId = oldestId,
+                    offset = 0,
+                    limit = 50,
+                    onlyLocal = false
+                )
+                if (res is TdlResult.Success) {
+                    val msgs = res.result.messages.filterNotNull()
+                    if (msgs.isEmpty()) {
+                        exhaustedHistoryChats.add(cid)
+                    } else {
+                        storeRawMessages(cid, msgs)
+                    }
+                }
+            } finally {
+                loadingOlderChats.remove(cid)
+            }
+        }
+    }
+
     private suspend fun openAndLoadHistory(chatId: Long) {
         val client = tdlibManager.currentClientOrNull() ?: return
         client.openChat(chatId)
+        exhaustedHistoryChats.remove(chatId)
 
         val chatRes = client.getChat(chatId)
         if (chatRes is TdlResult.Success) {
@@ -95,7 +141,6 @@ class TdlibChatMessagesRepository(
             lastReadOutboxByChat[chatId] = chatRes.result.lastReadOutboxMessageId
         }
 
-        // Load two batches if the first batch only contains cached local items
         val firstBatch = client.getChatHistory(
             chatId = chatId,
             fromMessageId = 0L,
@@ -173,6 +218,14 @@ class TdlibChatMessagesRepository(
                         publishChat(update.chatId)
                     }
 
+                    is UpdateFile -> {
+                        val file = update.file
+                        if (file.local.isDownloadingCompleted && file.local.path.isNotBlank()) {
+                            val chatIds = fileIdToChatIds[file.id]?.toList().orEmpty()
+                            chatIds.forEach { cid -> publishChat(cid) }
+                        }
+                    }
+
                     else -> Unit
                 }
             }
@@ -199,12 +252,9 @@ class TdlibChatMessagesRepository(
 
         if (missingUserIds.isNotEmpty()) {
             scope.launch {
-                val client = tdlibManager.currentClientOrNull() ?: return@launch
                 var updated = false
                 missingUserIds.forEach { uid ->
-                    val userRes = client.getUser(uid)
-                    if (userRes is TdlResult.Success) {
-                        usersCache[uid] = userRes.result
+                    if (tdlibManager.getOrFetchUser(uid) != null) {
                         updated = true
                     }
                 }
@@ -296,6 +346,12 @@ class TdlibChatMessagesRepository(
             }
             .orEmpty()
 
+        val destructAtMillis = if (msg.selfDestructIn > 0.0) {
+            System.currentTimeMillis() + (msg.selfDestructIn * 1000.0).toLong()
+        } else {
+            null
+        }
+
         return ChatMessage(
             id = msg.id.toString(),
             chatId = chatId.toString(),
@@ -304,35 +360,56 @@ class TdlibChatMessagesRepository(
             isFromMe = msg.isOutgoing,
             timestamp = TdlibMapperUtils.formatMessageTime(msg.date),
             dateGroup = TdlibMapperUtils.formatDateGroup(msg.date),
-            content = mapContent(msg.content),
+            content = mapContent(chatId, msg.content),
             deliveryStatus = deliveryStatus,
             isEdited = msg.editDate > 0,
             isPinned = msg.isPinned,
             forwardedFrom = forwardedFrom,
             replyTo = replyPreview,
             reactions = reactions,
-            selfDestructDurationSeconds = msg.selfDestructIn.toInt().coerceAtLeast(0)
+            selfDestructDurationSeconds = msg.selfDestructIn.toInt().coerceAtLeast(0),
+            destructAtEpochMillis = destructAtMillis
         )
     }
 
-    private fun mapContent(content: dev.g000sha256.tdl.dto.MessageContent): MessageContent {
+    private fun resolveAndDownload(chatId: Long, file: dev.g000sha256.tdl.dto.File, priority: Int): String? {
+        fileIdToChatIds.getOrPut(file.id) { ConcurrentHashMap.newKeySet() }.add(chatId)
+        return tdlibManager.requestFileDownload(file, priority)
+    }
+
+    private fun mapContent(chatId: Long, content: dev.g000sha256.tdl.dto.MessageContent): MessageContent {
         return when (content) {
             is MessageText -> MessageContent.Text(content.text.text)
 
-            is MessagePhoto -> MessageContent.Photo(
-                title = "Photo",
-                caption = content.caption.text,
-                gradientStartHex = 0xFF006494L,
-                gradientEndHex = 0xFF475D92L
-            )
+            is MessagePhoto -> {
+                val bestSize = content.photo.sizes.lastOrNull()
+                val localPath = bestSize?.photo?.let { resolveAndDownload(chatId, it, priority = 20) }
+                MessageContent.Photo(
+                    title = "Photo",
+                    caption = content.caption.text,
+                    gradientStartHex = 0xFF006494L,
+                    gradientEndHex = 0xFF475D92L,
+                    localPath = localPath
+                )
+            }
 
-            is MessageDocument -> MessageContent.Document(
-                fileName = content.document.fileName.ifBlank { "Document" },
-                fileSize = TdlibMapperUtils.formatFileSize(content.document.document.expectedSize),
-                mimeLabel = content.document.mimeType.substringAfter("/", "FILE").uppercase().take(6)
-            )
+            is MessageDocument -> {
+                val docFile = content.document.document
+                val localPath = if (docFile.local.isDownloadingCompleted && docFile.local.path.isNotBlank()) {
+                    docFile.local.path
+                } else {
+                    tdlibManager.getCachedLocalFilePath(docFile.id)
+                }
+                MessageContent.Document(
+                    fileName = content.document.fileName.ifBlank { "Document" },
+                    fileSize = TdlibMapperUtils.formatFileSize(docFile.expectedSize),
+                    mimeLabel = content.document.mimeType.substringAfter("/", "FILE").uppercase().take(6),
+                    localPath = localPath
+                )
+            }
 
             is MessageVoiceNote -> {
+                val localPath = resolveAndDownload(chatId, content.voiceNote.voice, priority = 18)
                 val rawWave = content.voiceNote.waveform
                 val bars = if (rawWave.isNotEmpty()) {
                     List(24) { idx ->
@@ -344,7 +421,8 @@ class TdlibChatMessagesRepository(
                 }
                 MessageContent.VoiceNote(
                     durationSeconds = content.voiceNote.duration.coerceAtLeast(1),
-                    waveform = bars
+                    waveform = bars,
+                    localPath = localPath
                 )
             }
 
@@ -384,64 +462,24 @@ class TdlibChatMessagesRepository(
         isSilent: Boolean,
         selfDestructSeconds: Int
     ): ChatMessage {
-        val numericChatId = chatId.toLongOrNull()
         val trimmed = text.trim()
-        val optimistic = ChatMessage(
-            id = "pending_${System.nanoTime()}",
+        val optimistic = optimisticMessage(
             chatId = chatId,
-            senderName = "You",
-            senderColorHex = 0xFF006494L,
-            isFromMe = true,
-            timestamp = timeFormatter.format(Date()),
-            dateGroup = "Today",
             content = MessageContent.Text(trimmed),
-            deliveryStatus = MessageDeliveryStatus.SENT,
-            isSilent = isSilent,
-            replyTo = replyTo
+            replyTo = replyTo,
+            isSilent = isSilent
         )
-        if (numericChatId != null && trimmed.isNotEmpty()) {
-            scope.launch {
-                val client = tdlibManager.currentClientOrNull() ?: return@launch
-                val replyId = replyTo?.messageId?.toLongOrNull()
-                val replyObj = replyId?.let {
-                    InputMessageReplyToMessage(
-                        messageId = it,
-                        quote = null,
-                        checklistTaskId = 0,
-                        pollOptionId = ""
-                    )
-                }
-                val options = if (isSilent) {
-                    MessageSendOptions(
-                        suggestedPostInfo = null,
-                        disableNotification = true,
-                        fromBackground = false,
-                        protectContent = false,
-                        allowPaidBroadcast = false,
-                        paidMessageStarCount = 0L,
-                        updateOrderOfInstalledStickerSets = false,
-                        schedulingState = null,
-                        effectId = 0L,
-                        sendingId = 0,
-                        onlyPreview = false
-                    )
-                } else null
-                val res = client.sendMessage(
-                    chatId = numericChatId,
-                    topicId = null,
-                    replyTo = replyObj,
-                    options = options,
-                    replyMarkup = null,
-                    inputMessageContent = InputMessageText(
-                        text = FormattedText(trimmed, emptyArray()),
-                        linkPreviewOptions = null,
-                        clearDraft = true
-                    )
-                )
-                if (res is TdlResult.Success) {
-                    storeRawMessages(numericChatId, listOf(res.result))
-                }
-            }
+        if (trimmed.isNotEmpty()) {
+            sendInputContent(
+                chatId = chatId,
+                inputContent = InputMessageText(
+                    text = FormattedText(trimmed, emptyArray()),
+                    linkPreviewOptions = null,
+                    clearDraft = true
+                ),
+                replyTo = replyTo,
+                isSilent = isSilent
+            )
         }
         return optimistic
     }
@@ -453,15 +491,220 @@ class TdlibChatMessagesRepository(
         forwardedFrom: String?,
         selfDestructSeconds: Int
     ): ChatMessage {
-        val summary = when (content) {
-            is MessageContent.Text -> content.text
-            is MessageContent.Photo -> if (content.caption.isNotBlank()) content.caption else "📷 ${content.title}"
-            is MessageContent.Document -> "📄 ${content.fileName}"
-            is MessageContent.VoiceNote -> "🎤 Voice note (${content.durationSeconds}s)"
-            is MessageContent.Poll -> "📊 ${content.question}"
-            is MessageContent.Location -> "📍 ${content.placeName} (${content.address})"
+        val optimistic = optimisticMessage(
+            chatId = chatId,
+            content = content,
+            replyTo = replyTo,
+            forwardedFrom = forwardedFrom
+        )
+        val selfDestructType = if (selfDestructSeconds > 0) {
+            MessageSelfDestructTypeTimer(selfDestructSeconds.coerceIn(1, 60))
+        } else null
+
+        val inputContent: InputMessageContent? = when (content) {
+            is MessageContent.Text -> InputMessageText(
+                text = FormattedText(content.text, emptyArray()),
+                linkPreviewOptions = null,
+                clearDraft = true
+            )
+
+            is MessageContent.Photo -> {
+                val path = content.localPath?.takeIf { File(it).exists() }
+                if (path != null) {
+                    InputMessagePhoto(
+                        photo = InputPhoto(
+                            photo = InputFileLocal(path),
+                            thumbnail = null,
+                            video = null,
+                            addedStickerFileIds = intArrayOf(),
+                            width = 0,
+                            height = 0
+                        ),
+                        caption = content.caption.takeIf { it.isNotBlank() }?.let {
+                            FormattedText(it, emptyArray())
+                        },
+                        showCaptionAboveMedia = false,
+                        selfDestructType = selfDestructType,
+                        hasSpoiler = false
+                    )
+                } else null
+            }
+
+            is MessageContent.Document -> {
+                val path = content.localPath?.takeIf { File(it).exists() }
+                if (path != null) {
+                    InputMessageDocument(
+                        document = InputDocument(
+                            document = InputFileLocal(path),
+                            thumbnail = null,
+                            disableContentTypeDetection = false
+                        ),
+                        caption = null
+                    )
+                } else null
+            }
+
+            is MessageContent.VoiceNote -> {
+                val path = content.localPath?.takeIf { File(it).exists() }
+                if (path != null) {
+                    InputMessageVoiceNote(
+                        voiceNote = InputVoiceNote(
+                            voiceNote = InputFileLocal(path),
+                            duration = content.durationSeconds.coerceAtLeast(1),
+                            waveform = encodeWaveform5Bit(content.waveform)
+                        ),
+                        caption = null,
+                        selfDestructType = selfDestructType
+                    )
+                } else null
+            }
+
+            is MessageContent.Poll -> InputMessagePoll(
+                question = FormattedText(content.question, emptyArray()),
+                options = content.options.map { opt ->
+                    InputPollOption(text = FormattedText(opt.text, emptyArray()), media = null)
+                }.toTypedArray(),
+                description = null,
+                media = null,
+                isAnonymous = content.isAnonymous,
+                allowsMultipleAnswers = false,
+                allowsRevoting = false,
+                membersOnly = false,
+                countryCodes = emptyArray(),
+                shuffleOptions = false,
+                hideResultsUntilCloses = false,
+                type = InputPollTypeRegular(allowAddingOptions = false),
+                openPeriod = 0,
+                closeDate = 0,
+                isClosed = false
+            )
+
+            is MessageContent.Location -> InputMessageText(
+                text = FormattedText("📍 ${content.placeName} (${content.address})", emptyArray()),
+                linkPreviewOptions = null,
+                clearDraft = true
+            )
         }
-        return sendTextMessage(chatId, summary, replyTo, isSilent = false, selfDestructSeconds = selfDestructSeconds)
+
+        if (inputContent != null) {
+            sendInputContent(
+                chatId = chatId,
+                inputContent = inputContent,
+                replyTo = replyTo,
+                isSilent = false
+            )
+        }
+        return optimistic
+    }
+
+    override fun forwardMessage(
+        targetChatId: String,
+        sourceChatId: String,
+        sourceMessage: ChatMessage
+    ): ChatMessage {
+        val targetId = targetChatId.toLongOrNull()
+        val fromId = sourceChatId.toLongOrNull()
+        val msgId = sourceMessage.id.toLongOrNull()
+        val fromName = if (sourceMessage.isFromMe) "You" else sourceMessage.senderName
+        val optimistic = optimisticMessage(
+            chatId = targetChatId,
+            content = sourceMessage.content,
+            forwardedFrom = fromName
+        )
+
+        if (targetId != null && fromId != null && msgId != null) {
+            scope.launch {
+                val res = tdlibManager.currentClientOrNull()?.forwardMessages(
+                    chatId = targetId,
+                    topicId = null,
+                    fromChatId = fromId,
+                    messageIds = longArrayOf(msgId),
+                    options = null,
+                    sendCopy = false,
+                    removeCaption = false
+                )
+                if (res is TdlResult.Success) {
+                    storeRawMessages(targetId, res.result.messages.filterNotNull())
+                }
+            }
+        }
+        return optimistic
+    }
+
+    private fun sendInputContent(
+        chatId: String,
+        inputContent: InputMessageContent,
+        replyTo: ReplyPreview?,
+        isSilent: Boolean
+    ) {
+        val numericChatId = chatId.toLongOrNull() ?: return
+        scope.launch {
+            val client = tdlibManager.currentClientOrNull() ?: return@launch
+            val replyId = replyTo?.messageId?.toLongOrNull()
+            val replyObj = replyId?.let {
+                InputMessageReplyToMessage(
+                    messageId = it,
+                    quote = null,
+                    checklistTaskId = 0,
+                    pollOptionId = ""
+                )
+            }
+            val options = if (isSilent) {
+                MessageSendOptions(
+                    suggestedPostInfo = null,
+                    disableNotification = true,
+                    fromBackground = false,
+                    protectContent = false,
+                    allowPaidBroadcast = false,
+                    paidMessageStarCount = 0L,
+                    updateOrderOfInstalledStickerSets = false,
+                    schedulingState = null,
+                    effectId = 0L,
+                    sendingId = 0,
+                    onlyPreview = false
+                )
+            } else null
+
+            val res = client.sendMessage(
+                chatId = numericChatId,
+                topicId = null,
+                replyTo = replyObj,
+                options = options,
+                replyMarkup = null,
+                inputMessageContent = inputContent
+            )
+            if (res is TdlResult.Success) {
+                storeRawMessages(numericChatId, listOf(res.result))
+            }
+        }
+    }
+
+    private fun optimisticMessage(
+        chatId: String,
+        content: MessageContent,
+        replyTo: ReplyPreview? = null,
+        isSilent: Boolean = false,
+        forwardedFrom: String? = null
+    ): ChatMessage = ChatMessage(
+        id = "pending_${System.nanoTime()}",
+        chatId = chatId,
+        senderName = "You",
+        senderColorHex = 0xFF006494L,
+        isFromMe = true,
+        timestamp = timeFormatter.format(Date()),
+        dateGroup = "Today",
+        content = content,
+        deliveryStatus = MessageDeliveryStatus.SENT,
+        isSilent = isSilent,
+        forwardedFrom = forwardedFrom,
+        replyTo = replyTo
+    )
+
+    private fun encodeWaveform5Bit(samples: List<Float>): ByteArray {
+        if (samples.isEmpty()) return ByteArray(0)
+        return ByteArray(samples.size) { idx ->
+            (samples[idx].coerceIn(0f, 1f) * 31f).toInt().toByte()
+        }
     }
 
     override fun editMessage(chatId: String, messageId: String, newText: String) {

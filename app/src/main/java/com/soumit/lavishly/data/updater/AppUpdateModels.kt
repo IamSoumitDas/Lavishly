@@ -11,7 +11,8 @@ data class AppReleaseInfo(
     val apkDownloadUrl: String?,
     val apkFileName: String?,
     val apkSizeBytes: Long,
-    val htmlUrl: String = GITHUB_RELEASES_PAGE
+    val htmlUrl: String = GITHUB_RELEASES_PAGE,
+    val expectedSha256: String? = null
 ) {
     fun formattedSize(): String {
         if (apkSizeBytes <= 0L) return "Unknown size"

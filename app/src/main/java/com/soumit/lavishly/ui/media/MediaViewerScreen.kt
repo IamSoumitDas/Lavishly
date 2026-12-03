@@ -1,5 +1,10 @@
 package com.soumit.lavishly.ui.media
 
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -58,14 +63,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.soumit.lavishly.data.chat.ChatMessage
 import com.soumit.lavishly.data.chat.MessageContent
-import com.soumit.lavishly.ui.theme.LavishlyTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 data class MediaGalleryItem(
     val message: ChatMessage,
@@ -89,6 +98,7 @@ fun MediaViewerScreen(
     var showChrome by remember { mutableStateOf(true) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     BackHandler(onBack = onClose)
 
@@ -170,7 +180,8 @@ fun MediaViewerScreen(
                         Row {
                             IconButton(onClick = {
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Saved \"${activeItem.photo.title}\" to Gallery")
+                                    val resultMessage = savePhotoToGallery(context, activeItem.photo)
+                                    snackbarHostState.showSnackbar(resultMessage)
                                 }
                             }) {
                                 Icon(
@@ -225,6 +236,12 @@ fun MediaViewerScreen(
                             ) {
                                 itemsIndexed(items) { idx, galleryItem ->
                                     val selected = idx == pagerState.currentPage
+                                    val thumbFile = remember(galleryItem.photo.localPath) {
+                                        galleryItem.photo.localPath
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let(::File)
+                                            ?.takeIf { it.exists() }
+                                    }
                                     Surface(
                                         modifier = Modifier
                                             .size(54.dp)
@@ -239,25 +256,34 @@ fun MediaViewerScreen(
                                             null
                                         }
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        colors = listOf(
-                                                            Color(galleryItem.photo.gradientStartHex),
-                                                            Color(galleryItem.photo.gradientEndHex)
-                                                        )
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Photo,
-                                                contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(18.dp)
+                                        if (thumbFile != null) {
+                                            AsyncImage(
+                                                model = thumbFile,
+                                                contentDescription = galleryItem.photo.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
                                             )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            colors = listOf(
+                                                                Color(galleryItem.photo.gradientStartHex),
+                                                                Color(galleryItem.photo.gradientEndHex)
+                                                            )
+                                                        )
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Photo,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -277,6 +303,9 @@ private fun ZoomablePhotoCanvas(
 ) {
     var scale by remember(photo) { mutableFloatStateOf(1f) }
     var offset by remember(photo) { mutableStateOf(Offset.Zero) }
+    val localFile = remember(photo.localPath) {
+        photo.localPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+    }
 
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val nextScale = (scale * zoomChange).coerceIn(1f, 3.5f)
@@ -307,95 +336,126 @@ private fun ZoomablePhotoCanvas(
             .transformable(state = transformState),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .aspectRatio(4f / 5f)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
-                },
-            shape = RoundedCornerShape(24.dp),
-            shadowElevation = 12.dp
-        ) {
-            Box(
+        if (localFile != null) {
+            AsyncImage(
+                model = localFile,
+                contentDescription = photo.title,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(photo.gradientStartHex),
-                                Color(photo.gradientEndHex)
+                    .padding(horizontal = 8.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+            )
+        } else {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .aspectRatio(4f / 5f)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 12.dp
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(photo.gradientStartHex),
+                                    Color(photo.gradientEndHex)
+                                )
                             )
                         )
-                    )
-                    .padding(24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(24.dp)
                 ) {
-                    Surface(
-                        modifier = Modifier.size(64.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White.copy(alpha = 0.2f)
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Photo,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(34.dp)
-                            )
+                        Surface(
+                            modifier = Modifier.size(64.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White.copy(alpha = 0.2f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Photo,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
                         }
+                        Text(
+                            text = photo.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Pinch or double-tap to zoom",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
                     }
-                    Text(
-                        text = photo.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Pinch or double-tap to zoom",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.78f)
-                    )
                 }
             }
         }
     }
 }
 
-@Preview(showBackground = true)
-@Composable
-private fun MediaViewerPreview() {
-    val samplePhoto = MessageContent.Photo(
-        title = "Material 3 Expressive Preview",
-        caption = "Look at those grouped bubble corners and soft primary containers!",
-        gradientStartHex = 0xFF006B5EL,
-        gradientEndHex = 0xFF004B70L
-    )
-    val sampleMsg = ChatMessage(
-        id = "m1",
-        chatId = "maya",
-        senderName = "Maya Lin",
-        senderColorHex = 0xFF006B5EL,
-        isFromMe = false,
-        timestamp = "10:31",
-        dateGroup = "Today",
-        content = samplePhoto
-    )
-    LavishlyTheme(dynamicColor = false) {
-        MediaViewerScreen(
-            items = listOf(MediaGalleryItem(sampleMsg, samplePhoto)),
-            initialIndex = 0,
-            onClose = {},
-            onForwardMessage = {}
-        )
+private suspend fun savePhotoToGallery(
+    context: Context,
+    photo: MessageContent.Photo
+): String = withContext(Dispatchers.IO) {
+    val sourceFile = photo.localPath?.takeIf { it.isNotBlank() }?.let(::File)
+    if (sourceFile == null || !sourceFile.exists()) {
+        return@withContext "Photo is still downloading or unavailable locally"
+    }
+    runCatching {
+        val ext = sourceFile.extension.lowercase().ifBlank { "jpg" }
+        val mimeType = when (ext) {
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            else -> "image/jpeg"
+        }
+        val fileName = "Lavishly_${System.currentTimeMillis()}.$ext"
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Lavishly")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return@withContext "Could not create gallery entry"
+
+        resolver.openOutputStream(uri)?.use { out ->
+            sourceFile.inputStream().use { input -> input.copyTo(out) }
+        } ?: return@withContext "Could not write to gallery"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+        "Saved to Pictures/Lavishly"
+    }.getOrElse { err ->
+        err.localizedMessage ?: "Failed to save photo"
     }
 }

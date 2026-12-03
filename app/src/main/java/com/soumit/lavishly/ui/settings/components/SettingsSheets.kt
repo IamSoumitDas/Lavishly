@@ -68,6 +68,24 @@ fun EditProfileSheet(
     onSave: (displayName: String, username: String, bio: String, avatarColorHex: Long) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        EditProfileSheetContent(
+            profile = profile,
+            onSave = onSave
+        )
+    }
+}
+
+@Composable
+internal fun EditProfileSheetContent(
+    profile: UserProfile,
+    onSave: (displayName: String, username: String, bio: String, avatarColorHex: Long) -> Unit
+) {
     var displayName by remember(profile) { mutableStateOf(profile.displayName) }
     var username by remember(profile) { mutableStateOf(profile.username) }
     var bio by remember(profile) { mutableStateOf(profile.bio) }
@@ -82,109 +100,103 @@ fun EditProfileSheet(
             .ifEmpty { "U" }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Text(
+            text = "Edit Profile",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.align(Alignment.Start)
+        )
+
+        Surface(
+            modifier = Modifier.size(84.dp),
+            shape = CircleShape,
+            color = Color(selectedColor)
         ) {
-            Text(
-                text = "Edit Profile",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.align(Alignment.Start)
-            )
-
-            Surface(
-                modifier = Modifier.size(84.dp),
-                shape = CircleShape,
-                color = Color(selectedColor)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = previewInitials,
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = Color.White
-                    )
-                }
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = previewInitials,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Color.White
+                )
             }
+        }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LoginUiState.AVATAR_PALETTE.forEach { hex ->
-                    val active = hex == selectedColor
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color(hex))
-                            .then(
-                                if (active) {
-                                    Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable { selectedColor = hex },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (active) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LoginUiState.AVATAR_PALETTE.forEach { hex ->
+                val active = hex == selectedColor
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(hex))
+                        .then(
+                            if (active) {
+                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable { selectedColor = hex },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (active) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
+        }
 
-            OutlinedTextField(
-                value = displayName,
-                onValueChange = { displayName = it.take(40) },
-                label = { Text("Display Name") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+        OutlinedTextField(
+            value = displayName,
+            onValueChange = { displayName = it.take(40) },
+            label = { Text("Display Name") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
 
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(32) },
-                label = { Text("Username") },
-                prefix = { Text("@") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(32) },
+            label = { Text("Username") },
+            prefix = { Text("@") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
 
-            OutlinedTextField(
-                value = bio,
-                onValueChange = { bio = it.take(100) },
-                label = { Text("Bio") },
-                supportingText = { Text("${bio.length}/100") },
-                maxLines = 3,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+        OutlinedTextField(
+            value = bio,
+            onValueChange = { bio = it.take(100) },
+            label = { Text("Bio") },
+            supportingText = { Text("${bio.length}/100") },
+            maxLines = 3,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
 
-            Button(
-                onClick = { onSave(displayName, username, bio, selectedColor) },
-                enabled = displayName.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text("Save Profile")
-            }
+        Button(
+            onClick = { onSave(displayName, username, bio, selectedColor) },
+            enabled = displayName.isNotBlank(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text("Save Profile")
         }
     }
 }
@@ -206,119 +218,136 @@ fun AppearanceSettingsSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        AppearanceSettingsSheetContent(
+            appearance = appearance,
+            onThemeModeChange = onThemeModeChange,
+            onDynamicColorChange = onDynamicColorChange,
+            onFontSizeChange = onFontSizeChange,
+            onCornerRadiusChange = onCornerRadiusChange
+        )
+    }
+}
+
+@Composable
+internal fun AppearanceSettingsSheetContent(
+    appearance: AppearancePreferences,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onFontSizeChange: (Int) -> Unit,
+    onCornerRadiusChange: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(text = "Appearance & Chat Style", style = MaterialTheme.typography.titleLarge)
+
+        // Live Bubble Preview Card
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(text = "Appearance & Chat Style", style = MaterialTheme.typography.titleLarge)
-
-            // Live Bubble Preview Card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    shape = RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.align(Alignment.Start)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.align(Alignment.Start)
-                    ) {
-                        Text(
-                            text = "Hey! How does this bubble corner look?",
-                            fontSize = appearance.messageFontSizeSp.sp,
-                            lineHeight = (appearance.messageFontSizeSp + 6).sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    Text(
+                        text = "Hey! How does this bubble corner look?",
+                        fontSize = appearance.messageFontSizeSp.sp,
+                        lineHeight = (appearance.messageFontSizeSp + 6).sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(
+                        text = "Clean, expressive & pure Material You!",
+                        fontSize = appearance.messageFontSizeSp.sp,
+                        lineHeight = (appearance.messageFontSizeSp + 6).sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = appearance.themeMode == mode,
+                        onClick = { onThemeModeChange(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = ThemeMode.entries.size
                         )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text(
-                            text = "Clean, expressive & pure Material You!",
-                            fontSize = appearance.messageFontSizeSp.sp,
-                            lineHeight = (appearance.messageFontSizeSp + 6).sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                        Text(mode.label)
                     }
                 }
             }
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = appearance.themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ThemeMode.entries.size
-                            )
-                        ) {
-                            Text(mode.label)
-                        }
-                    }
-                }
+        SwitchSettingRow(
+            title = "Material You Dynamic Color",
+            subtitle = "Adapt app colors from your wallpaper (Android 12+)",
+            checked = appearance.dynamicColor,
+            onCheckedChange = onDynamicColorChange
+        )
+
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Message Text Size", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${appearance.messageFontSizeSp} sp",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
-
-            SwitchSettingRow(
-                title = "Material You Dynamic Color",
-                subtitle = "Adapt app colors from your wallpaper (Android 12+)",
-                checked = appearance.dynamicColor,
-                onCheckedChange = onDynamicColorChange
+            Slider(
+                value = appearance.messageFontSizeSp.toFloat(),
+                onValueChange = { onFontSizeChange(it.roundToInt()) },
+                valueRange = 13f..22f,
+                steps = 8
             )
+        }
 
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Message Text Size", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${appearance.messageFontSizeSp} sp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = appearance.messageFontSizeSp.toFloat(),
-                    onValueChange = { onFontSizeChange(it.roundToInt()) },
-                    valueRange = 13f..22f,
-                    steps = 8
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Bubble Corner Radius", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${appearance.bubbleCornerRadiusDp} dp",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Bubble Corner Radius", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${appearance.bubbleCornerRadiusDp} dp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = appearance.bubbleCornerRadiusDp.toFloat(),
-                    onValueChange = { onCornerRadiusChange(it.roundToInt()) },
-                    valueRange = 10f..26f,
-                    steps = 7
-                )
-            }
+            Slider(
+                value = appearance.bubbleCornerRadiusDp.toFloat(),
+                onValueChange = { onCornerRadiusChange(it.roundToInt()) },
+                valueRange = 10f..26f,
+                steps = 7
+            )
         }
     }
 }
@@ -342,56 +371,77 @@ fun NotificationsSettingsSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(text = "Notifications & Sounds", style = MaterialTheme.typography.titleLarge)
+        NotificationsSettingsSheetContent(
+            notifications = notifications,
+            onPrivateChange = onPrivateChange,
+            onGroupsChange = onGroupsChange,
+            onChannelsChange = onChannelsChange,
+            onInAppSoundsChange = onInAppSoundsChange,
+            onVibrateChange = onVibrateChange,
+            onPreviewChange = onPreviewChange
+        )
+    }
+}
 
-            SwitchSettingRow(
-                title = "Private Chats",
-                subtitle = "Alerts for direct messages",
-                checked = notifications.privateChats,
-                onCheckedChange = onPrivateChange
-            )
-            SwitchSettingRow(
-                title = "Groups",
-                subtitle = "Alerts for group mentions & replies",
-                checked = notifications.groupChats,
-                onCheckedChange = onGroupsChange
-            )
-            SwitchSettingRow(
-                title = "Channels",
-                subtitle = "Broadcast notifications",
-                checked = notifications.channels,
-                onCheckedChange = onChannelsChange
-            )
+@Composable
+internal fun NotificationsSettingsSheetContent(
+    notifications: NotificationPreferences,
+    onPrivateChange: (Boolean) -> Unit,
+    onGroupsChange: (Boolean) -> Unit,
+    onChannelsChange: (Boolean) -> Unit,
+    onInAppSoundsChange: (Boolean) -> Unit,
+    onVibrateChange: (Boolean) -> Unit,
+    onPreviewChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(text = "Notifications & Sounds", style = MaterialTheme.typography.titleLarge)
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        SwitchSettingRow(
+            title = "Private Chats",
+            subtitle = "Alerts for direct messages",
+            checked = notifications.privateChats,
+            onCheckedChange = onPrivateChange
+        )
+        SwitchSettingRow(
+            title = "Groups",
+            subtitle = "Alerts for group mentions & replies",
+            checked = notifications.groupChats,
+            onCheckedChange = onGroupsChange
+        )
+        SwitchSettingRow(
+            title = "Channels",
+            subtitle = "Broadcast notifications",
+            checked = notifications.channels,
+            onCheckedChange = onChannelsChange
+        )
 
-            SwitchSettingRow(
-                title = "In-App Sounds",
-                subtitle = "Play subtle chimes while chatting",
-                checked = notifications.inAppSounds,
-                onCheckedChange = onInAppSoundsChange
-            )
-            SwitchSettingRow(
-                title = "Vibrate",
-                subtitle = "Haptic feedback for incoming messages",
-                checked = notifications.vibrate,
-                onCheckedChange = onVibrateChange
-            )
-            SwitchSettingRow(
-                title = "Message Preview",
-                subtitle = "Show sender & message snippet in notifications",
-                checked = notifications.messagePreview,
-                onCheckedChange = onPreviewChange
-            )
-        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+        SwitchSettingRow(
+            title = "In-App Sounds",
+            subtitle = "Play subtle chimes while chatting",
+            checked = notifications.inAppSounds,
+            onCheckedChange = onInAppSoundsChange
+        )
+        SwitchSettingRow(
+            title = "Vibrate",
+            subtitle = "Haptic feedback for incoming messages",
+            checked = notifications.vibrate,
+            onCheckedChange = onVibrateChange
+        )
+        SwitchSettingRow(
+            title = "Message Preview",
+            subtitle = "Show sender & message snippet in notifications",
+            checked = notifications.messagePreview,
+            onCheckedChange = onPreviewChange
+        )
     }
 }
 
@@ -412,47 +462,64 @@ fun PrivacySecuritySheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(text = "Privacy & Security", style = MaterialTheme.typography.titleLarge)
+        PrivacySecuritySheetContent(
+            privacy = privacy,
+            onPasscodeChange = onPasscodeChange,
+            onChangePasscodeClick = onChangePasscodeClick,
+            onLockAppNowClick = onLockAppNowClick,
+            onBiometricChange = onBiometricChange
+        )
+    }
+}
 
+@Composable
+internal fun PrivacySecuritySheetContent(
+    privacy: PrivacyPreferences,
+    onPasscodeChange: (Boolean) -> Unit,
+    onChangePasscodeClick: () -> Unit,
+    onLockAppNowClick: () -> Unit,
+    onBiometricChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(text = "Privacy & Security", style = MaterialTheme.typography.titleLarge)
+
+        SwitchSettingRow(
+            title = "Passcode Lock",
+            subtitle = if (privacy.passcodeLockEnabled) "PIN protection active" else "Require PIN when opening Lavishly",
+            checked = privacy.passcodeLockEnabled,
+            onCheckedChange = onPasscodeChange
+        )
+        if (privacy.passcodeLockEnabled) {
             SwitchSettingRow(
-                title = "Passcode Lock",
-                subtitle = if (privacy.passcodeLockEnabled) "PIN protection active" else "Require PIN when opening Lavishly",
-                checked = privacy.passcodeLockEnabled,
-                onCheckedChange = onPasscodeChange
+                title = "Unlock with Biometrics",
+                subtitle = "Use fingerprint or face unlock",
+                checked = privacy.biometricUnlockEnabled,
+                onCheckedChange = onBiometricChange
             )
-            if (privacy.passcodeLockEnabled) {
-                SwitchSettingRow(
-                    title = "Unlock with Biometrics",
-                    subtitle = "Use fingerprint or face unlock",
-                    checked = privacy.biometricUnlockEnabled,
-                    onCheckedChange = onBiometricChange
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onChangePasscodeClick,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onChangePasscodeClick,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Change PIN")
-                    }
-                    Button(
-                        onClick = onLockAppNowClick,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Lock App Now")
-                    }
+                    Text("Change PIN")
+                }
+                Button(
+                    onClick = onLockAppNowClick,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Lock App Now")
                 }
             }
         }
@@ -470,85 +537,103 @@ fun DataStorageSheet(
     onAutoRoamingChange: (Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val totalBytes = storage.totalCacheBytes
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        DataStorageSheetContent(
+            storage = storage,
+            onClearCache = onClearCache,
+            onAutoMobileChange = onAutoMobileChange,
+            onAutoWifiChange = onAutoWifiChange,
+            onAutoRoamingChange = onAutoRoamingChange
+        )
+    }
+}
+
+@Composable
+internal fun DataStorageSheetContent(
+    storage: StoragePreferences,
+    onClearCache: () -> Unit,
+    onAutoMobileChange: (Boolean) -> Unit,
+    onAutoWifiChange: (Boolean) -> Unit,
+    onAutoRoamingChange: (Boolean) -> Unit
+) {
+    val totalBytes = storage.totalCacheBytes
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(text = "Data & Storage", style = MaterialTheme.typography.titleLarge)
+
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(text = "Data & Storage", style = MaterialTheme.typography.titleLarge)
-
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Lavishly Cache", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "${storage.formattedTotalSize()} on device",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onClearCache,
-                            enabled = totalBytes > 0L,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
-                        ) {
-                            Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Clear Cache")
-                        }
+                    Column {
+                        Text("Lavishly Cache", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "${storage.formattedTotalSize()} on device",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-
-                    StorageRow("Telegram Media Files", storage.formattedTdlibMediaSize())
-                    StorageRow("App & Update Cache", storage.formattedAppCacheSize())
+                    OutlinedButton(
+                        onClick = onClearCache,
+                        enabled = totalBytes > 0L,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear Cache")
+                    }
                 }
+
+                StorageRow("Telegram Media Files", storage.formattedTdlibMediaSize())
+                StorageRow("App & Update Cache", storage.formattedAppCacheSize())
             }
-
-            Text("Automatic Media Download", style = MaterialTheme.typography.titleMedium)
-
-            SwitchSettingRow(
-                title = "When using Mobile Data",
-                subtitle = "Photos & voice notes up to 5 MB",
-                checked = storage.autoDownloadMobile,
-                onCheckedChange = onAutoMobileChange
-            )
-            SwitchSettingRow(
-                title = "When connected on Wi-Fi",
-                subtitle = "Photos, videos & files up to 30 MB",
-                checked = storage.autoDownloadWifi,
-                onCheckedChange = onAutoWifiChange
-            )
-            SwitchSettingRow(
-                title = "When Roaming",
-                subtitle = "Keep off to save roaming charges",
-                checked = storage.autoDownloadRoaming,
-                onCheckedChange = onAutoRoamingChange
-            )
         }
+
+        Text("Automatic Media Download", style = MaterialTheme.typography.titleMedium)
+
+        SwitchSettingRow(
+            title = "When using Mobile Data",
+            subtitle = "Photos & voice notes up to 5 MB",
+            checked = storage.autoDownloadMobile,
+            onCheckedChange = onAutoMobileChange
+        )
+        SwitchSettingRow(
+            title = "When connected on Wi-Fi",
+            subtitle = "Photos, videos & files up to 30 MB",
+            checked = storage.autoDownloadWifi,
+            onCheckedChange = onAutoWifiChange
+        )
+        SwitchSettingRow(
+            title = "When Roaming",
+            subtitle = "Keep off to save roaming charges",
+            checked = storage.autoDownloadRoaming,
+            onCheckedChange = onAutoRoamingChange
+        )
     }
 }
 

@@ -86,10 +86,20 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
+      - name: Prepare release notes from tag or commit
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          BODY=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG" | sed '/^-----BEGIN PGP SIGNATURE-----/,$d')
+          if [ -z "$(printf '%s' "$BODY" | tr -d '[:space:]')" ]; then
+            BODY=$(git log -1 --format=%B "${TAG}^{commit}" 2>/dev/null || git log -1 --format=%B HEAD)
+          fi
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/release_notes.md"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Lavishly ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release_notes.md
+          generate_release_notes: false
           files: ${{ steps.apk.outputs.asset_path }}

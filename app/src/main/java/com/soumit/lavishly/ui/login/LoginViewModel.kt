@@ -22,6 +22,8 @@ data class LoginUiState(
     val selectedCountry: CountryCode = CountryCodes.defaultCountry,
     val phoneNumber: String = "",
     val otpCode: String = "",
+    val emailAddress: String = "",
+    val emailCode: String = "",
     val password: String = "",
     val isPasswordVisible: Boolean = false,
     val firstName: String = "",
@@ -65,6 +67,8 @@ private data class LoginDraftState(
     val selectedCountry: CountryCode = CountryCodes.defaultCountry,
     val phoneNumber: String = "",
     val otpCode: String = "",
+    val emailAddress: String = "",
+    val emailCode: String = "",
     val password: String = "",
     val isPasswordVisible: Boolean = false,
     val firstName: String = "",
@@ -111,6 +115,8 @@ class LoginViewModel(
             selectedCountry = d.selectedCountry,
             phoneNumber = d.phoneNumber,
             otpCode = d.otpCode,
+            emailAddress = d.emailAddress,
+            emailCode = d.emailCode,
             password = d.password,
             isPasswordVisible = d.isPasswordVisible,
             firstName = d.firstName,
@@ -273,12 +279,66 @@ class LoginViewModel(
             draft.update {
                 it.copy(
                     otpCode = "",
+                    emailAddress = "",
+                    emailCode = "",
                     password = "",
                     errorMessage = null,
                     isLoading = false
                 )
             }
             authRepository.switchToPhoneLogin()
+        }
+    }
+
+    fun onEmailAddressChanged(email: String) {
+        draft.update { it.copy(emailAddress = email.trim().take(120), errorMessage = null) }
+    }
+
+    fun submitEmailAddress() {
+        val email = draft.value.emailAddress.trim()
+        if (!email.contains("@") || !email.contains(".")) {
+            draft.update { it.copy(errorMessage = "Please enter a valid email address.") }
+            return
+        }
+        viewModelScope.launch {
+            draft.update { it.copy(isLoading = true, errorMessage = null, emailCode = "") }
+            val result = authRepository.submitEmailAddress(email)
+            draft.update {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = result.exceptionOrNull()?.message
+                )
+            }
+        }
+    }
+
+    fun onEmailCodeChanged(newCode: String) {
+        val cleaned = newCode.filter { it.isDigit() }
+        val targetLength = (authRepository.authStep.value as? AuthStep.WaitEmailCode)?.codeLength ?: 6
+        val clamped = cleaned.take(targetLength)
+        draft.update { it.copy(emailCode = clamped, errorMessage = null) }
+
+        if (clamped.length == targetLength && !draft.value.isLoading) {
+            submitEmailCode(clamped)
+        }
+    }
+
+    fun submitEmailCode(codeOverride: String? = null) {
+        val code = codeOverride ?: draft.value.emailCode
+        val targetLength = (authRepository.authStep.value as? AuthStep.WaitEmailCode)?.codeLength ?: 6
+        if (code.length < targetLength) {
+            draft.update { it.copy(errorMessage = "Please enter the $targetLength-digit email code.") }
+            return
+        }
+        viewModelScope.launch {
+            draft.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = authRepository.submitEmailCode(code)
+            draft.update {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = result.exceptionOrNull()?.message
+                )
+            }
         }
     }
 
