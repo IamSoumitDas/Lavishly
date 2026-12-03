@@ -4,26 +4,44 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +55,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,8 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soumit.lavishly.data.settings.AppearancePreferences
@@ -58,6 +80,18 @@ import com.soumit.lavishly.data.settings.StoragePreferences
 import com.soumit.lavishly.data.settings.ThemeMode
 import com.soumit.lavishly.data.settings.UserProfile
 import com.soumit.lavishly.ui.login.LoginUiState
+import com.soumit.lavishly.ui.theme.BubbleFillMode
+import com.soumit.lavishly.ui.theme.BubbleStyle
+import com.soumit.lavishly.ui.theme.ChatColorConcept
+import com.soumit.lavishly.ui.theme.ChatColorPalette
+import com.soumit.lavishly.ui.theme.ChatDensity
+import com.soumit.lavishly.ui.theme.ChatLayoutMode
+import com.soumit.lavishly.ui.theme.ChatThemeCategory
+import com.soumit.lavishly.ui.theme.ChatWallpaperCanvas
+import com.soumit.lavishly.ui.theme.ThoughtCloudPuffTail
+import com.soumit.lavishly.ui.theme.WallpaperPattern
+import com.soumit.lavishly.ui.theme.bubbleShapeFor
+import com.soumit.lavishly.ui.theme.chatBubbleDecoration
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -209,7 +243,16 @@ fun AppearanceSettingsSheet(
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onFontSizeChange: (Int) -> Unit,
-    onCornerRadiusChange: (Int) -> Unit
+    onCornerRadiusChange: (Int) -> Unit,
+    isDarkTheme: Boolean = isSystemInDarkTheme(),
+    onSelectChatColorConcept: (ChatColorConcept, Boolean) -> Unit = { _, _ -> },
+    onChatLayoutModeChange: (ChatLayoutMode) -> Unit = {},
+    onApplyThemeAppWideChange: (Boolean) -> Unit = {},
+    onBubbleStyleChange: (BubbleStyle) -> Unit = {},
+    onBubbleFillModeChange: (BubbleFillMode) -> Unit = {},
+    onWallpaperPatternChange: (WallpaperPattern) -> Unit = {},
+    onChatDensityChange: (ChatDensity) -> Unit = {},
+    onHairlineBordersChange: (Boolean) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -220,10 +263,19 @@ fun AppearanceSettingsSheet(
     ) {
         AppearanceSettingsSheetContent(
             appearance = appearance,
+            isDarkTheme = isDarkTheme,
             onThemeModeChange = onThemeModeChange,
             onDynamicColorChange = onDynamicColorChange,
             onFontSizeChange = onFontSizeChange,
-            onCornerRadiusChange = onCornerRadiusChange
+            onCornerRadiusChange = onCornerRadiusChange,
+            onSelectChatColorConcept = onSelectChatColorConcept,
+            onChatLayoutModeChange = onChatLayoutModeChange,
+            onApplyThemeAppWideChange = onApplyThemeAppWideChange,
+            onBubbleStyleChange = onBubbleStyleChange,
+            onBubbleFillModeChange = onBubbleFillModeChange,
+            onWallpaperPatternChange = onWallpaperPatternChange,
+            onChatDensityChange = onChatDensityChange,
+            onHairlineBordersChange = onHairlineBordersChange
         )
     }
 }
@@ -234,120 +286,760 @@ internal fun AppearanceSettingsSheetContent(
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onFontSizeChange: (Int) -> Unit,
-    onCornerRadiusChange: (Int) -> Unit
+    onCornerRadiusChange: (Int) -> Unit,
+    isDarkTheme: Boolean = isSystemInDarkTheme(),
+    onSelectChatColorConcept: (ChatColorConcept, Boolean) -> Unit = { _, _ -> },
+    onChatLayoutModeChange: (ChatLayoutMode) -> Unit = {},
+    onApplyThemeAppWideChange: (Boolean) -> Unit = {},
+    onBubbleStyleChange: (BubbleStyle) -> Unit = {},
+    onBubbleFillModeChange: (BubbleFillMode) -> Unit = {},
+    onWallpaperPatternChange: (WallpaperPattern) -> Unit = {},
+    onChatDensityChange: (ChatDensity) -> Unit = {},
+    onHairlineBordersChange: (Boolean) -> Unit = {}
 ) {
+    val activePalette = appearance.chatColorConcept.palette(
+        dark = isDarkTheme,
+        materialColorScheme = MaterialTheme.colorScheme
+    )
+    var keepStyleOnColorSwitch by remember { mutableStateOf(false) }
+
+    val classicThemes = remember {
+        ChatColorConcept.entries.filter { it.category == ChatThemeCategory.CLASSIC }
+    }
+    val babyThemes = remember {
+        ChatColorConcept.entries.filter { it.category == ChatThemeCategory.CUTE_BABY }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(bottom = 16.dp)
     ) {
-        Text(text = "Appearance & Chat Style", style = MaterialTheme.typography.titleLarge)
-
-        // Live Bubble Preview Card
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Column {
+                Text(text = "Chat Themes & Style", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = "${appearance.chatColorConcept.displayName} • ${appearance.bubbleStyle.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            TextButton(
+                onClick = { onSelectChatColorConcept(appearance.chatColorConcept, true) }
             ) {
-                Surface(
-                    shape = RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    Text(
-                        text = "Hey! How does this bubble corner look?",
-                        fontSize = appearance.messageFontSizeSp.sp,
-                        lineHeight = (appearance.messageFontSizeSp + 6).sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(appearance.bubbleCornerRadiusDp.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text(
-                        text = "Clean, expressive & pure Material You!",
-                        fontSize = appearance.messageFontSizeSp.sp,
-                        lineHeight = (appearance.messageFontSizeSp + 6).sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Reset")
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = appearance.themeMode == mode,
-                        onClick = { onThemeModeChange(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ThemeMode.entries.size
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Live Interactive Mini Chat Preview pinned above scroll controls
+        LiveChatThemeMiniPreview(
+            appearance = appearance,
+            palette = activePalette,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Fixed Chat UI Layout Preset (Telegram vs WhatsApp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Chat Screen UI Layout", style = MaterialTheme.typography.titleSmall)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    ChatLayoutMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = appearance.chatLayoutMode == mode,
+                            onClick = { onChatLayoutModeChange(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ChatLayoutMode.entries.size
+                            )
+                        ) {
+                            Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                Text(
+                    text = "${appearance.chatLayoutMode.subtitle}. Button positions stay fixed across all themes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SwitchSettingRow(
+                title = "Apply theme across entire app",
+                subtitle = "Colors Chats list, Settings & Lock screen (bubbles & wallpaper stay in Chat)",
+                checked = appearance.applyThemeAppWide,
+                onCheckedChange = onApplyThemeAppWideChange
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            SwitchSettingRow(
+                title = "Keep current shapes when switching colors",
+                subtitle = if (keepStyleOnColorSwitch) {
+                    "Color only — keeps ${appearance.bubbleStyle.label} & wallpaper"
+                } else {
+                    "Full preset — tapping a theme applies its signature style"
+                },
+                checked = keepStyleOnColorSwitch,
+                onCheckedChange = { keepStyleOnColorSwitch = it }
+            )
+
+            ThemeColorGroupRow(
+                title = "Classic & Pro Colors",
+                concepts = classicThemes,
+                selectedConcept = appearance.chatColorConcept,
+                isDarkTheme = isDarkTheme,
+                onSelect = { concept ->
+                    onSelectChatColorConcept(concept, !keepStyleOnColorSwitch)
+                }
+            )
+
+            ThemeColorGroupRow(
+                title = "Cute & Baby Pastel Colors",
+                concepts = babyThemes,
+                selectedConcept = appearance.chatColorConcept,
+                isDarkTheme = isDarkTheme,
+                onSelect = { concept ->
+                    onSelectChatColorConcept(concept, !keepStyleOnColorSwitch)
+                }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Bubble Shape
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Bubble Shape", style = MaterialTheme.typography.titleSmall)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 4.dp)
+                ) {
+                    items(BubbleStyle.entries, key = { it.name }) { style ->
+                        FilterChip(
+                            selected = appearance.bubbleStyle == style,
+                            onClick = { onBubbleStyleChange(style) },
+                            label = { Text(style.label) }
                         )
+                    }
+                }
+            }
+
+            // Bubble Fill Mode
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Outgoing Bubble Fill", style = MaterialTheme.typography.titleSmall)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    BubbleFillMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = appearance.bubbleFillMode == mode,
+                            onClick = { onBubbleFillModeChange(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = BubbleFillMode.entries.size
+                            )
+                        ) {
+                            Text(mode.label)
+                        }
+                    }
+                }
+            }
+
+            // Wallpaper Pattern
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Wallpaper Pattern", style = MaterialTheme.typography.titleSmall)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 4.dp)
+                ) {
+                    items(WallpaperPattern.entries, key = { it.name }) { pattern ->
+                        FilterChip(
+                            selected = appearance.wallpaperPattern == pattern,
+                            onClick = { onWallpaperPatternChange(pattern) },
+                            label = { Text(pattern.label) }
+                        )
+                    }
+                }
+            }
+
+            SwitchSettingRow(
+                title = "Compact Message Spacing",
+                subtitle = "Fit more messages on screen with tighter padding",
+                checked = appearance.chatDensity == ChatDensity.COMPACT,
+                onCheckedChange = { compact ->
+                    onChatDensityChange(if (compact) ChatDensity.COMPACT else ChatDensity.COMFORTABLE)
+                }
+            )
+
+            SwitchSettingRow(
+                title = "Crisp Hairline Borders",
+                subtitle = "Subtle 0.5dp outline on cards, bubbles & header",
+                checked = appearance.hairlineBorders,
+                onCheckedChange = onHairlineBordersChange
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("App Theme Mode", style = MaterialTheme.typography.labelLarge)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = appearance.themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ThemeMode.entries.size
+                            )
+                        ) {
+                            Text(mode.label)
+                        }
+                    }
+                }
+            }
+
+            SwitchSettingRow(
+                title = "Material You Dynamic Color",
+                subtitle = "Adapt app chrome & 'Material You' chat palette from wallpaper",
+                checked = appearance.dynamicColor,
+                onCheckedChange = onDynamicColorChange
+            )
+
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Message Text Size", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${appearance.messageFontSizeSp} sp",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = appearance.messageFontSizeSp.toFloat(),
+                    onValueChange = { onFontSizeChange(it.roundToInt()) },
+                    valueRange = 13f..22f,
+                    steps = 8
+                )
+            }
+
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Squircle Corner Radius", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${appearance.bubbleCornerRadiusDp} dp",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = appearance.bubbleCornerRadiusDp.toFloat(),
+                    onValueChange = { onCornerRadiusChange(it.roundToInt()) },
+                    valueRange = 10f..26f,
+                    steps = 7
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveChatThemeMiniPreview(
+    appearance: AppearancePreferences,
+    palette: ChatColorPalette,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val isBoldMode = appearance.bubbleFillMode == BubbleFillMode.BOLD_ACCENT
+    val isFluffy = appearance.bubbleStyle == BubbleStyle.FLUFFY_CLOUD
+    val hasEars = appearance.bubbleStyle == BubbleStyle.BEAR_EAR
+    val isThought = appearance.bubbleStyle == BubbleStyle.THOUGHT_CLOUD
+
+    val incomingShape = remember(appearance.bubbleStyle, appearance.bubbleCornerRadiusDp, density) {
+        bubbleShapeFor(
+            style = appearance.bubbleStyle,
+            isFromMe = false,
+            isFirstInGroup = true,
+            isLastInGroup = true,
+            density = density,
+            cornerRadiusDp = appearance.bubbleCornerRadiusDp
+        )
+    }
+    val outgoingShape = remember(appearance.bubbleStyle, appearance.bubbleCornerRadiusDp, density) {
+        bubbleShapeFor(
+            style = appearance.bubbleStyle,
+            isFromMe = true,
+            isFirstInGroup = true,
+            isLastInGroup = true,
+            density = density,
+            cornerRadiusDp = appearance.bubbleCornerRadiusDp
+        )
+    }
+
+    val outgoingBg = if (isBoldMode) palette.boldOutgoingBubble else palette.softOutgoingBubble
+    val outgoingFg = if (isBoldMode) palette.boldOutgoingText else palette.softOutgoingText
+    val outgoingGradient = if (isBoldMode) palette.boldOutgoingGradient else null
+    val borderStroke = if (appearance.hairlineBorders) {
+        BorderStroke(
+            if (isFluffy || hasEars) 1.dp else 0.5.dp,
+            palette.accent.copy(alpha = 0.45f)
+        )
+    } else {
+        null
+    }
+    val incomingBorder = if (appearance.hairlineBorders) {
+        BorderStroke(if (isFluffy || hasEars) 1.dp else 0.5.dp, palette.divider)
+    } else {
+        null
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = palette.canvasBg,
+        border = BorderStroke(1.dp, palette.divider)
+    ) {
+        Column {
+            // Mini Fixed Top Bar preview (Telegram vs WhatsApp)
+            Surface(color = palette.topBarBg) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = palette.topBarContent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(mode.label)
+                        Text(
+                            text = "M",
+                            color = palette.onAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Maya Lin",
+                            color = palette.topBarContent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "online",
+                            color = palette.topBarSubtitle,
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
+                    }
+                    if (appearance.chatLayoutMode == ChatLayoutMode.WHATSAPP) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = null,
+                            tint = palette.topBarContent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = null,
+                        tint = palette.topBarContent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = null,
+                        tint = palette.topBarContent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isThought) 128.dp else 118.dp)
+            ) {
+                ChatWallpaperCanvas(
+                    pattern = appearance.wallpaperPattern,
+                    tint = palette.patternTint
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Incoming preview bubble
+                    Box(modifier = Modifier.align(Alignment.Start)) {
+                        Surface(
+                            shape = incomingShape,
+                            color = palette.incomingBubble,
+                            border = incomingBorder,
+                            shadowElevation = if (appearance.hairlineBorders) 0.dp else 0.5.dp
+                        ) {
+                            Text(
+                                text = "Love this ${appearance.chatColorConcept.displayName} vibe!",
+                                color = palette.incomingText,
+                                fontSize = (appearance.messageFontSizeSp - 2).coerceAtLeast(11).sp,
+                                modifier = Modifier
+                                    .chatBubbleDecoration(
+                                        style = appearance.bubbleStyle,
+                                        accentColor = palette.accent,
+                                        fgColor = palette.incomingText,
+                                        isAccentSurface = false
+                                    )
+                                    .padding(
+                                        start = if (isFluffy) 14.dp else 11.dp,
+                                        end = if (isFluffy) 14.dp else 11.dp,
+                                        top = if (hasEars) 13.dp else 7.dp,
+                                        bottom = 7.dp
+                                    )
+                            )
+                        }
+                        if (isThought) {
+                            ThoughtCloudPuffTail(
+                                isFromMe = false,
+                                bgColor = palette.incomingBubble,
+                                hairlineBorder = incomingBorder,
+                                shadowElevation = 0.5.dp,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset(x = 6.dp, y = 9.dp)
+                            )
+                        }
+                    }
+
+                    // Outgoing preview bubble
+                    Box(modifier = Modifier.align(Alignment.End)) {
+                        Surface(
+                            shape = outgoingShape,
+                            color = if (outgoingGradient != null) Color.Transparent else outgoingBg,
+                            border = borderStroke,
+                            shadowElevation = if (appearance.hairlineBorders) 0.dp else 0.5.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .let { base ->
+                                        if (outgoingGradient != null) {
+                                            base.background(Brush.linearGradient(outgoingGradient))
+                                        } else {
+                                            base
+                                        }
+                                    }
+                                    .chatBubbleDecoration(
+                                        style = appearance.bubbleStyle,
+                                        accentColor = palette.accent,
+                                        fgColor = outgoingFg,
+                                        isAccentSurface = isBoldMode
+                                    )
+                                    .padding(
+                                        start = if (isFluffy) 14.dp else 11.dp,
+                                        end = if (isFluffy) 14.dp else 11.dp,
+                                        top = if (hasEars) 13.dp else 7.dp,
+                                        bottom = 7.dp
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "So crisp & cute!",
+                                    color = outgoingFg,
+                                    fontSize = (appearance.messageFontSizeSp - 2).coerceAtLeast(11).sp
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.DoneAll,
+                                    contentDescription = null,
+                                    tint = palette.readTick,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                        if (isThought) {
+                            ThoughtCloudPuffTail(
+                                isFromMe = true,
+                                bgColor = outgoingBg,
+                                hairlineBorder = borderStroke,
+                                shadowElevation = 0.5.dp,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .offset(x = (-6).dp, y = 9.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mini Fixed Composer indicator strip (Telegram vs WhatsApp)
+            when (appearance.chatLayoutMode) {
+                ChatLayoutMode.TELEGRAM -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CircleShape,
+                            color = palette.composerBg,
+                            border = if (appearance.hairlineBorders) BorderStroke(0.5.dp, palette.divider) else null
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEmotions,
+                                    contentDescription = null,
+                                    tint = palette.mutedMeta,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Message",
+                                    color = palette.mutedMeta,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    tint = palette.mutedMeta,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ChatLayoutMode.WHATSAPP -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            color = palette.composerBg,
+                            border = if (appearance.hairlineBorders) BorderStroke(0.5.dp, palette.divider) else null
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEmotions,
+                                    contentDescription = null,
+                                    tint = palette.mutedMeta,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Message",
+                                    color = palette.mutedMeta,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    tint = palette.mutedMeta,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.CameraAlt,
+                                    contentDescription = null,
+                                    tint = palette.mutedMeta,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(23.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = palette.onAccent,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
 
-        SwitchSettingRow(
-            title = "Material You Dynamic Color",
-            subtitle = "Adapt app colors from your wallpaper (Android 12+)",
-            checked = appearance.dynamicColor,
-            onCheckedChange = onDynamicColorChange
-        )
+@Composable
+private fun ThemeColorGroupRow(
+    title: String,
+    concepts: List<ChatColorConcept>,
+    selectedConcept: ChatColorConcept,
+    isDarkTheme: Boolean,
+    onSelect: (ChatColorConcept) -> Unit
+) {
+    val materialScheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(end = 4.dp)
+        ) {
+            items(concepts, key = { it.name }) { concept ->
+                val p = concept.palette(dark = isDarkTheme, materialColorScheme = materialScheme)
+                val selected = concept == selectedConcept
+                val previewOutColor = if (concept.defaultConfig.bubbleFill == BubbleFillMode.BOLD_ACCENT) {
+                    p.boldOutgoingBubble
+                } else {
+                    p.softOutgoingBubble
+                }
 
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Message Text Size", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${appearance.messageFontSizeSp} sp",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Surface(
+                    modifier = Modifier
+                        .width(106.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onSelect(concept) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = if (selected) {
+                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.canvasBg)
+                                .border(0.5.dp, p.divider, RoundedCornerShape(12.dp))
+                                .padding(6.dp)
+                        ) {
+                            // Mini incoming bubble
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .widthIn(min = 38.dp)
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(p.incomingBubble)
+                            )
+                            // Mini outgoing bubble
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .widthIn(min = 44.dp)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .let { base ->
+                                        val grad = if (concept.defaultConfig.bubbleFill == BubbleFillMode.BOLD_ACCENT) {
+                                            p.boldOutgoingGradient
+                                        } else {
+                                            null
+                                        }
+                                        if (grad != null) base.background(Brush.linearGradient(grad))
+                                        else base.background(previewOutColor)
+                                    }
+                            )
+                            if (selected) {
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(18.dp),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(p.accent)
+                            )
+                            Text(
+                                text = concept.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
-            Slider(
-                value = appearance.messageFontSizeSp.toFloat(),
-                onValueChange = { onFontSizeChange(it.roundToInt()) },
-                valueRange = 13f..22f,
-                steps = 8
-            )
-        }
-
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Bubble Corner Radius", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${appearance.bubbleCornerRadiusDp} dp",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Slider(
-                value = appearance.bubbleCornerRadiusDp.toFloat(),
-                onValueChange = { onCornerRadiusChange(it.roundToInt()) },
-                valueRange = 10f..26f,
-                steps = 7
-            )
         }
     }
 }

@@ -18,10 +18,13 @@ import dev.g000sha256.tdl.dto.InputMessagePhoto
 import dev.g000sha256.tdl.dto.InputMessagePoll
 import dev.g000sha256.tdl.dto.InputMessageReplyToMessage
 import dev.g000sha256.tdl.dto.InputMessageText
+import dev.g000sha256.tdl.dto.InputMessageVideoNote
 import dev.g000sha256.tdl.dto.InputMessageVoiceNote
 import dev.g000sha256.tdl.dto.InputPhoto
 import dev.g000sha256.tdl.dto.InputPollOption
 import dev.g000sha256.tdl.dto.InputPollTypeRegular
+import dev.g000sha256.tdl.dto.InputThumbnail
+import dev.g000sha256.tdl.dto.InputVideoNote
 import dev.g000sha256.tdl.dto.InputVoiceNote
 import dev.g000sha256.tdl.dto.Message
 import dev.g000sha256.tdl.dto.MessageDocument
@@ -32,14 +35,19 @@ import dev.g000sha256.tdl.dto.MessageOriginUser
 import dev.g000sha256.tdl.dto.MessagePhoto
 import dev.g000sha256.tdl.dto.MessagePoll
 import dev.g000sha256.tdl.dto.MessageReplyToMessage
+import dev.g000sha256.tdl.dto.MessageSchedulingState
+import dev.g000sha256.tdl.dto.MessageSchedulingStateSendAtDate
+import dev.g000sha256.tdl.dto.MessageSchedulingStateSendWhenOnline
 import dev.g000sha256.tdl.dto.MessageSelfDestructTypeTimer
 import dev.g000sha256.tdl.dto.MessageSendOptions
 import dev.g000sha256.tdl.dto.MessageSenderChat
 import dev.g000sha256.tdl.dto.MessageSenderUser
 import dev.g000sha256.tdl.dto.MessageText
 import dev.g000sha256.tdl.dto.MessageVenue
+import dev.g000sha256.tdl.dto.MessageVideoNote
 import dev.g000sha256.tdl.dto.MessageVoiceNote
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
+import dev.g000sha256.tdl.dto.UpdateChatHasScheduledMessages
 import dev.g000sha256.tdl.dto.UpdateChatReadOutbox
 import dev.g000sha256.tdl.dto.UpdateDeleteMessages
 import dev.g000sha256.tdl.dto.UpdateFile
@@ -73,6 +81,7 @@ class TdlibChatMessagesRepository(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
     )
     private val rawMessagesByChat = ConcurrentHashMap<Long, LinkedHashMap<Long, Message>>()
+    private val rawScheduledByChat = ConcurrentHashMap<Long, LinkedHashMap<Long, Message>>()
     private val lastReadOutboxByChat = ConcurrentHashMap<Long, Long>()
     private val usersCache get() = tdlibManager.usersCache
     private val chatTitlesCache = ConcurrentHashMap<Long, String>()
@@ -81,6 +90,7 @@ class TdlibChatMessagesRepository(
     private val exhaustedHistoryChats = ConcurrentHashMap.newKeySet<Long>()
 
     private val mappedMessagesByChat = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
+    private val mappedScheduledByChat = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
     private val timeFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     init {
@@ -99,6 +109,11 @@ class TdlibChatMessagesRepository(
             .onCompletion {
                 scope.launch { tdlibManager.currentClientOrNull()?.closeChat(chatId) }
             }
+    }
+
+    override fun observeScheduledMessages(chat: ChatItem): Flow<List<ChatMessage>> {
+        val chatId = chat.id.toLongOrNull() ?: return mappedScheduledByChat.map { emptyList() }
+        return mappedScheduledByChat.map { map -> map[chatId].orEmpty() }
     }
 
     override fun loadOlderMessages(chatId: String) {
@@ -165,6 +180,22 @@ class TdlibChatMessagesRepository(
                 }
             }
         }
+        refreshScheduledMessages(chatId)
+    }
+
+    private suspend fun refreshScheduledMessages(chatId: Long) {
+        val client = tdlibManager.currentClientOrNull() ?: return
+        val scheduledRes = client.getChatScheduledMessages(chatId)
+        if (scheduledRes is TdlResult.Success) {
+            val bucket = rawScheduledByChat.getOrPut(chatId) { LinkedHashMap() }
+            synchronized(bucket) {
+                bucket.clear()
+                scheduledRes.result.messages.filterNotNull().forEach { m ->
+                    bucket[m.id] = m
+                }
+            }
+            publishScheduledChat(chatId)
+        }
     }
 
     private fun observeUpdates() {
@@ -173,26 +204,59 @@ class TdlibChatMessagesRepository(
                 when (update) {
                     is UpdateNewMessage -> {
                         val msg = update.message
-                        storeRawMessages(msg.chatId, listOf(msg))
+                        if (msg.schedulingState != null) {
+                            storeScheduledMessages(msg.chatId, listOf(msg))
+                        } else {
+                            storeRawMessages(msg.chatId, listOf(msg))
+                        }
                     }
 
                     is UpdateMessageSendSucceeded -> {
                         val msg = update.message
-                        val bucket = rawMessagesByChat.getOrPut(msg.chatId) { LinkedHashMap() }
-                        synchronized(bucket) {
-                            bucket.remove(update.oldMessageId)
-                            bucket[msg.id] = msg
+                        if (msg.schedulingState != null) {
+                            val bucket = rawScheduledByChat.getOrPut(msg.chatId) { LinkedHashMap() }
+                            synchronized(bucket) {
+                                bucket.remove(update.oldMessageId)
+                                bucket[msg.id] = msg
+                            }
+                            publishScheduledChat(msg.chatId)
+                        } else {
+                            val schedBucket = rawScheduledByChat[msg.chatId]
+                            if (schedBucket != null) {
+                                val removed = synchronized(schedBucket) {
+                                    schedBucket.remove(update.oldMessageId) != null ||
+                                        schedBucket.remove(msg.id) != null
+                                }
+                                if (removed) publishScheduledChat(msg.chatId)
+                            }
+                            val bucket = rawMessagesByChat.getOrPut(msg.chatId) { LinkedHashMap() }
+                            synchronized(bucket) {
+                                bucket.remove(update.oldMessageId)
+                                bucket[msg.id] = msg
+                            }
+                            publishChat(msg.chatId)
                         }
-                        publishChat(msg.chatId)
                     }
 
                     is UpdateMessageContent -> {
-                        val bucket = rawMessagesByChat[update.chatId] ?: return@collect
-                        synchronized(bucket) {
-                            val existing = bucket[update.messageId] ?: return@collect
-                            bucket[update.messageId] = existing.copyWith(content = update.newContent)
+                        val bucket = rawMessagesByChat[update.chatId]
+                        if (bucket != null) {
+                            synchronized(bucket) {
+                                bucket[update.messageId]?.let { existing ->
+                                    bucket[update.messageId] = existing.copyWith(content = update.newContent)
+                                }
+                            }
+                            publishChat(update.chatId)
                         }
-                        publishChat(update.chatId)
+                        val schedBucket = rawScheduledByChat[update.chatId]
+                        if (schedBucket != null) {
+                            synchronized(schedBucket) {
+                                schedBucket[update.messageId]?.let { existing ->
+                                    schedBucket[update.messageId] = existing.copyWith(content = update.newContent)
+                                }
+                            }
+                            publishScheduledChat(update.chatId)
+                        }
                     }
 
                     is UpdateMessageInteractionInfo -> {
@@ -206,11 +270,24 @@ class TdlibChatMessagesRepository(
 
                     is UpdateDeleteMessages -> {
                         if (update.fromCache) return@collect
-                        val bucket = rawMessagesByChat[update.chatId] ?: return@collect
-                        synchronized(bucket) {
-                            update.messageIds.forEach { bucket.remove(it) }
+                        rawMessagesByChat[update.chatId]?.let { bucket ->
+                            synchronized(bucket) {
+                                update.messageIds.forEach { bucket.remove(it) }
+                            }
+                            publishChat(update.chatId)
                         }
-                        publishChat(update.chatId)
+                        rawScheduledByChat[update.chatId]?.let { schedBucket ->
+                            val changed = synchronized(schedBucket) {
+                                var any = false
+                                update.messageIds.forEach { if (schedBucket.remove(it) != null) any = true }
+                                any
+                            }
+                            if (changed) publishScheduledChat(update.chatId)
+                        }
+                    }
+
+                    is UpdateChatHasScheduledMessages -> {
+                        refreshScheduledMessages(update.chatId)
                     }
 
                     is UpdateChatReadOutbox -> {
@@ -263,6 +340,18 @@ class TdlibChatMessagesRepository(
         }
     }
 
+    private fun storeScheduledMessages(chatId: Long, messages: List<Message>) {
+        if (messages.isEmpty()) {
+            publishScheduledChat(chatId)
+            return
+        }
+        val bucket = rawScheduledByChat.getOrPut(chatId) { LinkedHashMap() }
+        synchronized(bucket) {
+            messages.forEach { msg -> bucket[msg.id] = msg }
+        }
+        publishScheduledChat(chatId)
+    }
+
     private fun publishChat(chatId: Long) {
         val bucket = rawMessagesByChat[chatId] ?: return
         val ordered = synchronized(bucket) {
@@ -270,6 +359,19 @@ class TdlibChatMessagesRepository(
         }
         val mapped = ordered.map { msg -> toChatMessage(chatId, msg, bucket) }
         mappedMessagesByChat.update { current ->
+            current + (chatId to mapped)
+        }
+    }
+
+    private fun publishScheduledChat(chatId: Long) {
+        val bucket = rawScheduledByChat[chatId] ?: return
+        val ordered = synchronized(bucket) {
+            bucket.values.sortedBy { msg ->
+                (msg.schedulingState as? MessageSchedulingStateSendAtDate)?.sendDate ?: Int.MAX_VALUE
+            }
+        }
+        val mapped = ordered.map { msg -> toChatMessage(chatId, msg, bucket) }
+        mappedScheduledByChat.update { current ->
             current + (chatId to mapped)
         }
     }
@@ -352,13 +454,20 @@ class TdlibChatMessagesRepository(
             null
         }
 
+        val scheduledAt = (msg.schedulingState as? MessageSchedulingStateSendAtDate)?.sendDate?.toLong()
+        val sendWhenOnline = msg.schedulingState is MessageSchedulingStateSendWhenOnline
+
         return ChatMessage(
             id = msg.id.toString(),
             chatId = chatId.toString(),
             senderName = senderName,
             senderColorHex = senderColor,
             isFromMe = msg.isOutgoing,
-            timestamp = TdlibMapperUtils.formatMessageTime(msg.date),
+            timestamp = if (scheduledAt != null) {
+                TdlibMapperUtils.formatMessageTime(scheduledAt.toInt())
+            } else {
+                TdlibMapperUtils.formatMessageTime(msg.date)
+            },
             dateGroup = TdlibMapperUtils.formatDateGroup(msg.date),
             content = mapContent(chatId, msg.content),
             deliveryStatus = deliveryStatus,
@@ -368,7 +477,9 @@ class TdlibChatMessagesRepository(
             replyTo = replyPreview,
             reactions = reactions,
             selfDestructDurationSeconds = msg.selfDestructIn.toInt().coerceAtLeast(0),
-            destructAtEpochMillis = destructAtMillis
+            destructAtEpochMillis = destructAtMillis,
+            scheduledForEpochSeconds = scheduledAt,
+            scheduleWhenOnline = sendWhenOnline
         )
     }
 
@@ -426,6 +537,18 @@ class TdlibChatMessagesRepository(
                 )
             }
 
+            is MessageVideoNote -> {
+                val videoPath = resolveAndDownload(chatId, content.videoNote.video, priority = 18)
+                val thumbPath = content.videoNote.thumbnail?.file?.let {
+                    resolveAndDownload(chatId, it, priority = 22)
+                }
+                MessageContent.VideoNote(
+                    durationSeconds = content.videoNote.duration.coerceAtLeast(1),
+                    localPath = videoPath,
+                    thumbnailPath = thumbPath
+                )
+            }
+
             is MessagePoll -> MessageContent.Poll(
                 question = content.poll.question.text,
                 options = content.poll.options.mapIndexed { idx, opt ->
@@ -460,14 +583,18 @@ class TdlibChatMessagesRepository(
         text: String,
         replyTo: ReplyPreview?,
         isSilent: Boolean,
-        selfDestructSeconds: Int
+        selfDestructSeconds: Int,
+        scheduleAtEpochSeconds: Long?,
+        sendWhenOnline: Boolean
     ): ChatMessage {
         val trimmed = text.trim()
         val optimistic = optimisticMessage(
             chatId = chatId,
             content = MessageContent.Text(trimmed),
             replyTo = replyTo,
-            isSilent = isSilent
+            isSilent = isSilent,
+            scheduledForEpochSeconds = scheduleAtEpochSeconds,
+            scheduleWhenOnline = sendWhenOnline
         )
         if (trimmed.isNotEmpty()) {
             sendInputContent(
@@ -478,7 +605,9 @@ class TdlibChatMessagesRepository(
                     clearDraft = true
                 ),
                 replyTo = replyTo,
-                isSilent = isSilent
+                isSilent = isSilent,
+                scheduleAtEpochSeconds = scheduleAtEpochSeconds,
+                sendWhenOnline = sendWhenOnline
             )
         }
         return optimistic
@@ -489,13 +618,19 @@ class TdlibChatMessagesRepository(
         content: MessageContent,
         replyTo: ReplyPreview?,
         forwardedFrom: String?,
-        selfDestructSeconds: Int
+        selfDestructSeconds: Int,
+        isSilent: Boolean,
+        scheduleAtEpochSeconds: Long?,
+        sendWhenOnline: Boolean
     ): ChatMessage {
         val optimistic = optimisticMessage(
             chatId = chatId,
             content = content,
             replyTo = replyTo,
-            forwardedFrom = forwardedFrom
+            isSilent = isSilent,
+            forwardedFrom = forwardedFrom,
+            scheduledForEpochSeconds = scheduleAtEpochSeconds,
+            scheduleWhenOnline = sendWhenOnline
         )
         val selfDestructType = if (selfDestructSeconds > 0) {
             MessageSelfDestructTypeTimer(selfDestructSeconds.coerceIn(1, 60))
@@ -559,6 +694,28 @@ class TdlibChatMessagesRepository(
                 } else null
             }
 
+            is MessageContent.VideoNote -> {
+                val path = content.localPath?.takeIf { File(it).exists() }
+                if (path != null) {
+                    val thumb = content.thumbnailPath?.takeIf { File(it).exists() }?.let { thumbFile ->
+                        InputThumbnail(
+                            thumbnail = InputFileLocal(thumbFile),
+                            width = 320,
+                            height = 320
+                        )
+                    }
+                    InputMessageVideoNote(
+                        videoNote = InputVideoNote(
+                            videoNote = InputFileLocal(path),
+                            thumbnail = thumb,
+                            duration = content.durationSeconds.coerceIn(1, 60),
+                            length = 384
+                        ),
+                        selfDestructType = selfDestructType
+                    )
+                } else null
+            }
+
             is MessageContent.Poll -> InputMessagePoll(
                 question = FormattedText(content.question, emptyArray()),
                 options = content.options.map { opt ->
@@ -591,7 +748,9 @@ class TdlibChatMessagesRepository(
                 chatId = chatId,
                 inputContent = inputContent,
                 replyTo = replyTo,
-                isSilent = false
+                isSilent = isSilent,
+                scheduleAtEpochSeconds = scheduleAtEpochSeconds,
+                sendWhenOnline = sendWhenOnline
             )
         }
         return optimistic
@@ -635,7 +794,9 @@ class TdlibChatMessagesRepository(
         chatId: String,
         inputContent: InputMessageContent,
         replyTo: ReplyPreview?,
-        isSilent: Boolean
+        isSilent: Boolean,
+        scheduleAtEpochSeconds: Long? = null,
+        sendWhenOnline: Boolean = false
     ) {
         val numericChatId = chatId.toLongOrNull() ?: return
         scope.launch {
@@ -649,16 +810,24 @@ class TdlibChatMessagesRepository(
                     pollOptionId = ""
                 )
             }
-            val options = if (isSilent) {
+            val schedulingState: MessageSchedulingState? = when {
+                sendWhenOnline -> MessageSchedulingStateSendWhenOnline()
+                scheduleAtEpochSeconds != null -> MessageSchedulingStateSendAtDate(
+                    sendDate = scheduleAtEpochSeconds.toInt(),
+                    repeatPeriod = 0
+                )
+                else -> null
+            }
+            val options = if (isSilent || schedulingState != null) {
                 MessageSendOptions(
                     suggestedPostInfo = null,
-                    disableNotification = true,
+                    disableNotification = isSilent,
                     fromBackground = false,
                     protectContent = false,
                     allowPaidBroadcast = false,
                     paidMessageStarCount = 0L,
                     updateOrderOfInstalledStickerSets = false,
-                    schedulingState = null,
+                    schedulingState = schedulingState,
                     effectId = 0L,
                     sendingId = 0,
                     onlyPreview = false
@@ -674,7 +843,46 @@ class TdlibChatMessagesRepository(
                 inputMessageContent = inputContent
             )
             if (res is TdlResult.Success) {
-                storeRawMessages(numericChatId, listOf(res.result))
+                val sentMsg = res.result
+                if (sentMsg.schedulingState != null || schedulingState != null) {
+                    storeScheduledMessages(numericChatId, listOf(sentMsg))
+                } else {
+                    storeRawMessages(numericChatId, listOf(sentMsg))
+                }
+            }
+        }
+    }
+
+    override fun sendScheduledMessageNow(chatId: String, messageId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val mid = messageId.toLongOrNull() ?: return
+        scope.launch {
+            val client = tdlibManager.currentClientOrNull() ?: return@launch
+            val res = client.editMessageSchedulingState(cid, mid, null)
+            if (res is TdlResult.Success) {
+                rawScheduledByChat[cid]?.let { bucket ->
+                    synchronized(bucket) { bucket.remove(mid) }
+                    publishScheduledChat(cid)
+                }
+            }
+        }
+    }
+
+    override fun deleteScheduledMessages(chatId: String, messageIds: Set<String>) {
+        val cid = chatId.toLongOrNull() ?: return
+        val ids = messageIds.mapNotNull { it.toLongOrNull() }.toLongArray()
+        if (ids.isEmpty()) return
+        scope.launch {
+            val res = tdlibManager.currentClientOrNull()?.deleteMessages(
+                chatId = cid,
+                messageIds = ids,
+                revoke = true
+            )
+            if (res is TdlResult.Success) {
+                rawScheduledByChat[cid]?.let { bucket ->
+                    synchronized(bucket) { ids.forEach { bucket.remove(it) } }
+                    publishScheduledChat(cid)
+                }
             }
         }
     }
@@ -684,20 +892,28 @@ class TdlibChatMessagesRepository(
         content: MessageContent,
         replyTo: ReplyPreview? = null,
         isSilent: Boolean = false,
-        forwardedFrom: String? = null
+        forwardedFrom: String? = null,
+        scheduledForEpochSeconds: Long? = null,
+        scheduleWhenOnline: Boolean = false
     ): ChatMessage = ChatMessage(
         id = "pending_${System.nanoTime()}",
         chatId = chatId,
         senderName = "You",
         senderColorHex = 0xFF006494L,
         isFromMe = true,
-        timestamp = timeFormatter.format(Date()),
+        timestamp = if (scheduledForEpochSeconds != null) {
+            TdlibMapperUtils.formatMessageTime(scheduledForEpochSeconds.toInt())
+        } else {
+            timeFormatter.format(Date())
+        },
         dateGroup = "Today",
         content = content,
         deliveryStatus = MessageDeliveryStatus.SENT,
         isSilent = isSilent,
         forwardedFrom = forwardedFrom,
-        replyTo = replyTo
+        replyTo = replyTo,
+        scheduledForEpochSeconds = scheduledForEpochSeconds,
+        scheduleWhenOnline = scheduleWhenOnline
     )
 
     private fun encodeWaveform5Bit(samples: List<Float>): ByteArray {

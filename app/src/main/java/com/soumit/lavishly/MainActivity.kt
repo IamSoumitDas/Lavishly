@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -33,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.soumit.lavishly.data.auth.AuthStep
 import com.soumit.lavishly.data.settings.ThemeMode
+import com.soumit.lavishly.ui.calls.CallOverlayScreen
 import com.soumit.lavishly.ui.chat.ChatDetailRoute
 import com.soumit.lavishly.ui.chat.ChatDetailViewModel
 import com.soumit.lavishly.ui.chats.ChatsViewModel
@@ -97,6 +101,7 @@ class MainActivity : FragmentActivity() {
             val chatsUiState by chatsViewModel.uiState.collectAsStateWithLifecycle()
             val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
             val updaterUiState by updaterViewModel.uiState.collectAsStateWithLifecycle()
+            val activeCallState by appContainer.callController.activeCall.collectAsStateWithLifecycle()
 
             val enteredHomeSession = (loginUiState.authStep as? AuthStep.Authenticated)
                 ?.takeIf { hasEnteredHome }
@@ -154,9 +159,21 @@ class MainActivity : FragmentActivity() {
                 allKnownChats.firstOrNull { it.id == activeChatId }
             }
 
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !isDarkTheme
+                    controller.isAppearanceLightNavigationBars = !isDarkTheme
+                }
+            }
+
             LavishlyTheme(
                 darkTheme = isDarkTheme,
-                dynamicColor = appearance.dynamicColor
+                dynamicColor = appearance.dynamicColor,
+                chatColorConcept = appearance.chatColorConcept,
+                applyThemeAppWide = appearance.applyThemeAppWide,
+                appearance = appearance
             ) {
                 val navKey = when {
                     enteredHomeSession == null -> "login"
@@ -242,6 +259,8 @@ class MainActivity : FragmentActivity() {
                                     viewModel = chatDetailViewModel,
                                     messageFontSizeSp = appearance.messageFontSizeSp,
                                     bubbleCornerRadiusDp = appearance.bubbleCornerRadiusDp,
+                                    appearance = appearance,
+                                    isDarkTheme = isDarkTheme,
                                     onBack = { activeChatId = null },
                                     onToggleMuteChat = { chatId ->
                                         chatsViewModel.toggleMute(chatId)
@@ -258,7 +277,15 @@ class MainActivity : FragmentActivity() {
                                             deliveryStatus = status
                                         )
                                     },
-                                    onSuppressNextBackgroundLock = settingsViewModel::suppressNextBackgroundLock
+                                    onSuppressNextBackgroundLock = settingsViewModel::suppressNextBackgroundLock,
+                                    onStartCall = { targetChat, isVideo ->
+                                        appContainer.callController.startCall(targetChat, isVideo)
+                                            .onFailure { err ->
+                                                chatDetailViewModel.showSnackbar(
+                                                    err.message ?: "Unable to start call"
+                                                )
+                                            }
+                                    }
                                 )
                             }
 
@@ -321,6 +348,17 @@ class MainActivity : FragmentActivity() {
                             onClearSkipped = updaterViewModel::clearSkippedVersion,
                             onToggleAutoCheck = updaterViewModel::setAutoCheckOnLaunch,
                             onOpenGitHub = updaterViewModel::openReleasesInBrowser
+                        )
+                    }
+
+                    activeCallState?.let { call ->
+                        CallOverlayScreen(
+                            callState = call,
+                            onAccept = appContainer.callController::acceptIncomingCall,
+                            onEndOrDecline = appContainer.callController::endOrDeclineCall,
+                            onToggleMute = appContainer.callController::toggleMute,
+                            onToggleSpeaker = appContainer.callController::toggleSpeaker,
+                            onToggleVideo = appContainer.callController::toggleVideo
                         )
                     }
                 }

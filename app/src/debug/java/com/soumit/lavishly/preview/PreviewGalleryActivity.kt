@@ -1547,7 +1547,30 @@ private fun InteractiveOverlayHost(
                 },
                 onDynamicColorChange = { appearance = appearance.copy(dynamicColor = it) },
                 onFontSizeChange = { appearance = appearance.copy(messageFontSizeSp = it) },
-                onCornerRadiusChange = { appearance = appearance.copy(bubbleCornerRadiusDp = it) }
+                onCornerRadiusChange = { appearance = appearance.copy(bubbleCornerRadiusDp = it) },
+                isDarkTheme = isDarkTheme,
+                onSelectChatColorConcept = { concept, applyDefaultStyle ->
+                    appearance = if (applyDefaultStyle) {
+                        val cfg = concept.defaultConfig
+                        appearance.copy(
+                            chatColorConcept = concept,
+                            bubbleStyle = cfg.bubbleStyle,
+                            bubbleFillMode = cfg.bubbleFill,
+                            wallpaperPattern = cfg.wallpaper,
+                            chatDensity = cfg.density,
+                            hairlineBorders = cfg.hairlineBorders
+                        )
+                    } else {
+                        appearance.copy(chatColorConcept = concept)
+                    }
+                },
+                onChatLayoutModeChange = { appearance = appearance.copy(chatLayoutMode = it) },
+                onApplyThemeAppWideChange = { appearance = appearance.copy(applyThemeAppWide = it) },
+                onBubbleStyleChange = { appearance = appearance.copy(bubbleStyle = it) },
+                onBubbleFillModeChange = { appearance = appearance.copy(bubbleFillMode = it) },
+                onWallpaperPatternChange = { appearance = appearance.copy(wallpaperPattern = it) },
+                onChatDensityChange = { appearance = appearance.copy(chatDensity = it) },
+                onHairlineBordersChange = { appearance = appearance.copy(hairlineBorders = it) }
             )
         }
 

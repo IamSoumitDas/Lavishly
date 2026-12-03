@@ -3,6 +3,12 @@ package com.soumit.lavishly.data.settings
 import android.content.Context
 import androidx.core.content.edit
 import com.soumit.lavishly.data.security.DeviceCrypto
+import com.soumit.lavishly.ui.theme.BubbleFillMode
+import com.soumit.lavishly.ui.theme.BubbleStyle
+import com.soumit.lavishly.ui.theme.ChatColorConcept
+import com.soumit.lavishly.ui.theme.ChatDensity
+import com.soumit.lavishly.ui.theme.ChatLayoutMode
+import com.soumit.lavishly.ui.theme.WallpaperPattern
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +46,15 @@ data class AppearancePreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val messageFontSizeSp: Int = 16,
-    val bubbleCornerRadiusDp: Int = 22
+    val bubbleCornerRadiusDp: Int = 22,
+    val chatLayoutMode: ChatLayoutMode = ChatLayoutMode.TELEGRAM,
+    val applyThemeAppWide: Boolean = true,
+    val chatColorConcept: ChatColorConcept = ChatColorConcept.WHATSAPP_EMERALD,
+    val bubbleStyle: BubbleStyle = chatColorConcept.defaultConfig.bubbleStyle,
+    val bubbleFillMode: BubbleFillMode = chatColorConcept.defaultConfig.bubbleFill,
+    val wallpaperPattern: WallpaperPattern = chatColorConcept.defaultConfig.wallpaper,
+    val chatDensity: ChatDensity = chatColorConcept.defaultConfig.density,
+    val hairlineBorders: Boolean = chatColorConcept.defaultConfig.hairlineBorders
 )
 
 data class NotificationPreferences(
@@ -110,6 +124,14 @@ interface SettingsRepository {
     fun updateDynamicColor(enabled: Boolean)
     fun updateMessageFontSize(sizeSp: Int)
     fun updateBubbleCornerRadius(radiusDp: Int)
+    fun selectChatColorConcept(concept: ChatColorConcept, applyDefaultStyle: Boolean = true)
+    fun updateChatLayoutMode(mode: ChatLayoutMode)
+    fun updateApplyThemeAppWide(enabled: Boolean)
+    fun updateBubbleStyle(style: BubbleStyle)
+    fun updateBubbleFillMode(mode: BubbleFillMode)
+    fun updateWallpaperPattern(pattern: WallpaperPattern)
+    fun updateChatDensity(density: ChatDensity)
+    fun updateHairlineBorders(enabled: Boolean)
     fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences)
     fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences)
     fun setPasscodePin(pin: String)
@@ -199,6 +221,71 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         val clamped = radiusDp.coerceIn(10, 26)
         prefs.edit { putInt(KEY_CORNER_RADIUS, clamped) }
         _settings.update { it.copy(appearance = it.appearance.copy(bubbleCornerRadiusDp = clamped)) }
+    }
+
+    override fun selectChatColorConcept(concept: ChatColorConcept, applyDefaultStyle: Boolean) {
+        val defaults = concept.defaultConfig
+        prefs.edit {
+            putString(KEY_CHAT_COLOR_CONCEPT, concept.name)
+            if (applyDefaultStyle) {
+                putString(KEY_BUBBLE_STYLE, defaults.bubbleStyle.name)
+                putString(KEY_BUBBLE_FILL_MODE, defaults.bubbleFill.name)
+                putString(KEY_WALLPAPER_PATTERN, defaults.wallpaper.name)
+                putString(KEY_CHAT_DENSITY, defaults.density.name)
+                putBoolean(KEY_HAIRLINE_BORDERS, defaults.hairlineBorders)
+            }
+        }
+        _settings.update { state ->
+            val current = state.appearance
+            val next = if (applyDefaultStyle) {
+                current.copy(
+                    chatColorConcept = concept,
+                    bubbleStyle = defaults.bubbleStyle,
+                    bubbleFillMode = defaults.bubbleFill,
+                    wallpaperPattern = defaults.wallpaper,
+                    chatDensity = defaults.density,
+                    hairlineBorders = defaults.hairlineBorders
+                )
+            } else {
+                current.copy(chatColorConcept = concept)
+            }
+            state.copy(appearance = next)
+        }
+    }
+
+    override fun updateChatLayoutMode(mode: ChatLayoutMode) {
+        prefs.edit { putString(KEY_CHAT_LAYOUT_MODE, mode.name) }
+        _settings.update { it.copy(appearance = it.appearance.copy(chatLayoutMode = mode)) }
+    }
+
+    override fun updateApplyThemeAppWide(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_APPLY_THEME_APP_WIDE, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(applyThemeAppWide = enabled)) }
+    }
+
+    override fun updateBubbleStyle(style: BubbleStyle) {
+        prefs.edit { putString(KEY_BUBBLE_STYLE, style.name) }
+        _settings.update { it.copy(appearance = it.appearance.copy(bubbleStyle = style)) }
+    }
+
+    override fun updateBubbleFillMode(mode: BubbleFillMode) {
+        prefs.edit { putString(KEY_BUBBLE_FILL_MODE, mode.name) }
+        _settings.update { it.copy(appearance = it.appearance.copy(bubbleFillMode = mode)) }
+    }
+
+    override fun updateWallpaperPattern(pattern: WallpaperPattern) {
+        prefs.edit { putString(KEY_WALLPAPER_PATTERN, pattern.name) }
+        _settings.update { it.copy(appearance = it.appearance.copy(wallpaperPattern = pattern)) }
+    }
+
+    override fun updateChatDensity(density: ChatDensity) {
+        prefs.edit { putString(KEY_CHAT_DENSITY, density.name) }
+        _settings.update { it.copy(appearance = it.appearance.copy(chatDensity = density)) }
+    }
+
+    override fun updateHairlineBorders(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_HAIRLINE_BORDERS, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(hairlineBorders = enabled)) }
     }
 
     override fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences) {
@@ -333,6 +420,34 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
             !prefs.getString(KEY_PASSCODE_SALT, null).isNullOrBlank()
         val passcodeEnabled = prefs.getBoolean(KEY_PASSCODE_ENABLED, false) && hasPasscodeHash
 
+        val chatColorConceptName = prefs.getString(KEY_CHAT_COLOR_CONCEPT, ChatColorConcept.WHATSAPP_EMERALD.name)
+        val chatColorConcept = ChatColorConcept.entries.firstOrNull { it.name == chatColorConceptName }
+            ?: ChatColorConcept.WHATSAPP_EMERALD
+        val themeDefaults = chatColorConcept.defaultConfig
+
+        val chatLayoutMode = prefs.getString(KEY_CHAT_LAYOUT_MODE, null)
+            ?.let { name -> ChatLayoutMode.entries.firstOrNull { it.name == name } }
+            ?: ChatLayoutMode.TELEGRAM
+        val applyThemeAppWide = prefs.getBoolean(KEY_APPLY_THEME_APP_WIDE, true)
+
+        val bubbleStyle = prefs.getString(KEY_BUBBLE_STYLE, null)
+            ?.let { name -> BubbleStyle.entries.firstOrNull { it.name == name } }
+            ?: themeDefaults.bubbleStyle
+        val bubbleFillMode = prefs.getString(KEY_BUBBLE_FILL_MODE, null)
+            ?.let { name -> BubbleFillMode.entries.firstOrNull { it.name == name } }
+            ?: themeDefaults.bubbleFill
+        val wallpaperPattern = prefs.getString(KEY_WALLPAPER_PATTERN, null)
+            ?.let { name -> WallpaperPattern.entries.firstOrNull { it.name == name } }
+            ?: themeDefaults.wallpaper
+        val chatDensity = prefs.getString(KEY_CHAT_DENSITY, null)
+            ?.let { name -> ChatDensity.entries.firstOrNull { it.name == name } }
+            ?: themeDefaults.density
+        val hairlineBorders = if (prefs.contains(KEY_HAIRLINE_BORDERS)) {
+            prefs.getBoolean(KEY_HAIRLINE_BORDERS, themeDefaults.hairlineBorders)
+        } else {
+            themeDefaults.hairlineBorders
+        }
+
         return AppSettingsState(
             profile = UserProfile(
                 username = prefs.getString(KEY_USERNAME, "").orEmpty(),
@@ -343,7 +458,15 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                 themeMode = themeMode,
                 dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
                 messageFontSizeSp = prefs.getInt(KEY_FONT_SIZE, 16).coerceIn(13, 22),
-                bubbleCornerRadiusDp = prefs.getInt(KEY_CORNER_RADIUS, 22).coerceIn(10, 26)
+                bubbleCornerRadiusDp = prefs.getInt(KEY_CORNER_RADIUS, 22).coerceIn(10, 26),
+                chatLayoutMode = chatLayoutMode,
+                applyThemeAppWide = applyThemeAppWide,
+                chatColorConcept = chatColorConcept,
+                bubbleStyle = bubbleStyle,
+                bubbleFillMode = bubbleFillMode,
+                wallpaperPattern = wallpaperPattern,
+                chatDensity = chatDensity,
+                hairlineBorders = hairlineBorders
             ),
             notifications = NotificationPreferences(
                 privateChats = prefs.getBoolean(KEY_NOTIF_PRIVATE, true),
@@ -395,6 +518,14 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         const val KEY_DYNAMIC_COLOR = "appearance_dynamic_color"
         const val KEY_FONT_SIZE = "appearance_font_size"
         const val KEY_CORNER_RADIUS = "appearance_corner_radius"
+        const val KEY_CHAT_COLOR_CONCEPT = "appearance_chat_color_concept"
+        const val KEY_CHAT_LAYOUT_MODE = "appearance_chat_layout_mode"
+        const val KEY_APPLY_THEME_APP_WIDE = "appearance_apply_theme_app_wide"
+        const val KEY_BUBBLE_STYLE = "appearance_bubble_style"
+        const val KEY_BUBBLE_FILL_MODE = "appearance_bubble_fill_mode"
+        const val KEY_WALLPAPER_PATTERN = "appearance_wallpaper_pattern"
+        const val KEY_CHAT_DENSITY = "appearance_chat_density"
+        const val KEY_HAIRLINE_BORDERS = "appearance_hairline_borders"
         const val KEY_NOTIF_PRIVATE = "notif_private"
         const val KEY_NOTIF_GROUPS = "notif_groups"
         const val KEY_NOTIF_CHANNELS = "notif_channels"

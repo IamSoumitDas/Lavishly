@@ -2,9 +2,12 @@ package com.soumit.lavishly.data.chat
 
 import com.soumit.lavishly.data.chats.ChatItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 interface ChatMessagesRepository {
     fun observeMessages(chat: ChatItem): Flow<List<ChatMessage>>
+
+    fun observeScheduledMessages(chat: ChatItem): Flow<List<ChatMessage>> = flowOf(emptyList())
 
     fun loadOlderMessages(chatId: String) {}
 
@@ -13,7 +16,9 @@ interface ChatMessagesRepository {
         text: String,
         replyTo: ReplyPreview? = null,
         isSilent: Boolean = false,
-        selfDestructSeconds: Int = 0
+        selfDestructSeconds: Int = 0,
+        scheduleAtEpochSeconds: Long? = null,
+        sendWhenOnline: Boolean = false
     ): ChatMessage
 
     fun sendContentMessage(
@@ -21,7 +26,10 @@ interface ChatMessagesRepository {
         content: MessageContent,
         replyTo: ReplyPreview? = null,
         forwardedFrom: String? = null,
-        selfDestructSeconds: Int = 0
+        selfDestructSeconds: Int = 0,
+        isSilent: Boolean = false,
+        scheduleAtEpochSeconds: Long? = null,
+        sendWhenOnline: Boolean = false
     ): ChatMessage
 
     fun forwardMessage(
@@ -39,6 +47,8 @@ interface ChatMessagesRepository {
 
     fun editMessage(chatId: String, messageId: String, newText: String)
     fun deleteMessages(chatId: String, messageIds: Set<String>)
+    fun sendScheduledMessageNow(chatId: String, messageId: String) {}
+    fun deleteScheduledMessages(chatId: String, messageIds: Set<String>) {}
     fun toggleReaction(chatId: String, messageId: String, emoji: String)
     fun togglePinMessage(chatId: String, messageId: String)
     fun votePoll(chatId: String, messageId: String, optionId: String)

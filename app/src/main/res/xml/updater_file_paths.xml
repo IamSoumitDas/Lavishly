@@ -3,6 +3,12 @@
     <cache-path
         name="cache_updates"
         path="updates/" />
+    <cache-path
+        name="camera_media"
+        path="camera/" />
+    <cache-path
+        name="video_notes"
+        path="video_notes/" />
     <files-path
         name="internal_updates"
         path="updates/" />

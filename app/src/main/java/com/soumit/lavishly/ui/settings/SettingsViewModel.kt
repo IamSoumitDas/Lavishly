@@ -5,6 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.soumit.lavishly.data.settings.AppSettingsState
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.settings.ThemeMode
+import com.soumit.lavishly.ui.theme.BubbleFillMode
+import com.soumit.lavishly.ui.theme.BubbleStyle
+import com.soumit.lavishly.ui.theme.ChatColorConcept
+import com.soumit.lavishly.ui.theme.ChatDensity
+import com.soumit.lavishly.ui.theme.ChatLayoutMode
+import com.soumit.lavishly.ui.theme.WallpaperPattern
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -122,6 +128,38 @@ class SettingsViewModel(
 
     fun setBubbleCornerRadius(radiusDp: Int) {
         repository.updateBubbleCornerRadius(radiusDp)
+    }
+
+    fun selectChatColorConcept(concept: ChatColorConcept, applyDefaultStyle: Boolean = true) {
+        repository.selectChatColorConcept(concept, applyDefaultStyle)
+    }
+
+    fun setChatLayoutMode(mode: ChatLayoutMode) {
+        repository.updateChatLayoutMode(mode)
+    }
+
+    fun setApplyThemeAppWide(enabled: Boolean) {
+        repository.updateApplyThemeAppWide(enabled)
+    }
+
+    fun setBubbleStyle(style: BubbleStyle) {
+        repository.updateBubbleStyle(style)
+    }
+
+    fun setBubbleFillMode(mode: BubbleFillMode) {
+        repository.updateBubbleFillMode(mode)
+    }
+
+    fun setWallpaperPattern(pattern: WallpaperPattern) {
+        repository.updateWallpaperPattern(pattern)
+    }
+
+    fun setChatDensity(density: ChatDensity) {
+        repository.updateChatDensity(density)
+    }
+
+    fun setHairlineBorders(enabled: Boolean) {
+        repository.updateHairlineBorders(enabled)
     }
 
     fun setPrivateNotifications(enabled: Boolean) {

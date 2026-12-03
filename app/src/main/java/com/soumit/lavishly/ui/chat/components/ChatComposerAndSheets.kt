@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -44,13 +45,22 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,8 +75,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -80,6 +94,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +104,14 @@ import androidx.compose.ui.window.Dialog
 import com.soumit.lavishly.data.chat.ChatMessage
 import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chats.ChatItem
+import com.soumit.lavishly.data.settings.AppearancePreferences
+import com.soumit.lavishly.ui.theme.ChatColorPalette
+import com.soumit.lavishly.ui.theme.ChatLayoutMode
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -109,12 +133,41 @@ fun ExpressiveFloatingComposer(
     onClearReplyOrEdit: () -> Unit,
     onAppendEmoji: (String) -> Unit,
     onSendSticker: (String, String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    appearance: AppearancePreferences? = null,
+    palette: ChatColorPalette? = null,
+    onCameraClick: () -> Unit = {},
+    isVideoNoteMode: Boolean = false,
+    onToggleRecordMode: () -> Unit = {},
+    onStartVideoNoteRecording: () -> Unit = {},
+    onOpenSchedulePicker: () -> Unit = {}
 ) {
+    val haptics = LocalHapticFeedback.current
+    val layoutMode = appearance?.chatLayoutMode ?: ChatLayoutMode.TELEGRAM
+    val hairlineBorders = appearance?.hairlineBorders ?: false
+    val composerBg = palette?.composerBg ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val composerText = palette?.topBarContent ?: MaterialTheme.colorScheme.onSurface
+    val mutedColor = palette?.mutedMeta ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val accentColor = palette?.accent ?: MaterialTheme.colorScheme.primary
+    val onAccentColor = palette?.onAccent ?: MaterialTheme.colorScheme.onPrimary
+    val dividerColor = palette?.divider ?: MaterialTheme.colorScheme.outlineVariant
+    val borderStroke = if (palette != null && hairlineBorders) BorderStroke(0.5.dp, dividerColor) else null
+    val shadowElev = if (palette != null && hairlineBorders) 0.dp else 1.dp
+
+    var sendOptionsExpanded by remember { mutableStateOf(false) }
+    var showModeQuickActionPill by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showModeQuickActionPill, isVideoNoteMode) {
+        if (showModeQuickActionPill) {
+            delay(3_200L)
+            showModeQuickActionPill = false
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AnimatedVisibility(visible = replyingTo != null || editingMessage != null) {
@@ -124,8 +177,10 @@ fun ExpressiveFloatingComposer(
 
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp,
+                color = composerBg,
+                border = borderStroke,
+                tonalElevation = if (palette != null) 0.dp else 2.dp,
+                shadowElevation = shadowElev,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -138,7 +193,7 @@ fun ExpressiveFloatingComposer(
                     Icon(
                         imageVector = if (isEditing) Icons.Rounded.Edit else Icons.AutoMirrored.Rounded.Reply,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = accentColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Box(
@@ -146,19 +201,19 @@ fun ExpressiveFloatingComposer(
                             .width(3.dp)
                             .height(28.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(accentColor)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = accentColor,
                             maxLines = 1
                         )
                         Text(
                             text = snippet,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = mutedColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -170,9 +225,57 @@ fun ExpressiveFloatingComposer(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Cancel",
+                            tint = mutedColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showModeQuickActionPill &&
+                layoutMode == ChatLayoutMode.TELEGRAM &&
+                !isRecordingVoice &&
+                draftText.isBlank(),
+            modifier = Modifier.align(Alignment.End)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = composerBg,
+                border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.4f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        showModeQuickActionPill = false
+                        if (isVideoNoteMode) {
+                            onStartVideoNoteRecording()
+                        } else {
+                            onStartRecording()
+                        }
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isVideoNoteMode) Icons.Rounded.RadioButtonChecked else Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (isVideoNoteMode) {
+                            "Video message • Tap to record"
+                        } else {
+                            "Voice note • Tap to record"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = composerText
+                    )
                 }
             }
         }
@@ -184,97 +287,258 @@ fun ExpressiveFloatingComposer(
             if (recording) {
                 VoiceRecordingBar(
                     seconds = recordingSeconds,
+                    composerBg = composerBg,
+                    textColor = composerText,
+                    mutedColor = mutedColor,
+                    accentColor = accentColor,
+                    onAccentColor = onAccentColor,
                     onCancel = onCancelRecording,
                     onSend = onSendRecording
                 )
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 2.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = onToggleEmojiPanel) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EmojiEmotions,
-                                    contentDescription = "Emoji & Stickers",
-                                    tint = if (isEmojiPanelOpen) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
+                val hasText = draftText.isNotBlank()
+                val emojiIcon = if (isEmojiPanelOpen) {
+                    Icons.Rounded.Keyboard
+                } else {
+                    Icons.Rounded.EmojiEmotions
+                }
 
-                            Box(
+                when (layoutMode) {
+                    // Matches Telegram ChatActivityEnterView:
+                    // [Emoji/Stickers] [Input Field] [Attach] [Mic <-> Video Note / Send]
+                    ChatLayoutMode.TELEGRAM -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(26.dp),
+                            color = composerBg,
+                            border = borderStroke,
+                            shadowElevation = shadowElev,
+                            tonalElevation = if (palette != null) 0.dp else 2.dp
+                        ) {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.CenterStart
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (draftText.isEmpty()) {
-                                    Text(
-                                        text = "Message",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                IconButton(
+                                    onClick = onToggleEmojiPanel,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = emojiIcon,
+                                        contentDescription = "Emoji & Stickers",
+                                        tint = if (isEmojiPanelOpen) accentColor else mutedColor,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
-                                BasicTextField(
-                                    value = draftText,
-                                    onValueChange = onDraftChange,
-                                    maxLines = 5,
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
 
-                            IconButton(onClick = onOpenAttachments) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = "Attach media",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                ComposerInputField(
+                                    draftText = draftText,
+                                    onDraftChange = onDraftChange,
+                                    textColor = composerText,
+                                    placeholderColor = mutedColor,
+                                    cursorColor = accentColor,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 2.dp)
                                 )
+
+                                IconButton(
+                                    onClick = onOpenAttachments,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AttachFile,
+                                        contentDescription = "Attach media",
+                                        tint = mutedColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+
+                                Box {
+                                    Surface(
+                                        modifier = Modifier
+                                            .padding(end = 2.dp)
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (hasText) {
+                                                        onSendClick()
+                                                    } else {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onToggleRecordMode()
+                                                        showModeQuickActionPill = true
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    if (hasText) {
+                                                        sendOptionsExpanded = true
+                                                    } else {
+                                                        showModeQuickActionPill = false
+                                                        if (isVideoNoteMode) {
+                                                            onStartVideoNoteRecording()
+                                                        } else {
+                                                            onStartRecording()
+                                                        }
+                                                    }
+                                                }
+                                            ),
+                                        shape = CircleShape,
+                                        color = if (hasText) accentColor else accentColor.copy(alpha = 0.14f),
+                                        contentColor = if (hasText) onAccentColor else accentColor
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            AnimatedContent(
+                                                targetState = when {
+                                                    hasText -> 0
+                                                    isVideoNoteMode -> 2
+                                                    else -> 1
+                                                },
+                                                label = "telegramSendOrRecordIcon"
+                                            ) { iconMode ->
+                                                Icon(
+                                                    imageVector = when (iconMode) {
+                                                        0 -> Icons.AutoMirrored.Rounded.Send
+                                                        2 -> Icons.Rounded.Videocam
+                                                        else -> Icons.Rounded.Mic
+                                                    },
+                                                    contentDescription = when (iconMode) {
+                                                        0 -> "Send (long press for silent or schedule)"
+                                                        2 -> "Video note mode (tap to switch, hold to record)"
+                                                        else -> "Voice note mode (tap to switch, hold to record)"
+                                                    },
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    SendLongPressMenu(
+                                        expanded = sendOptionsExpanded && hasText,
+                                        onDismiss = { sendOptionsExpanded = false },
+                                        onSendSilent = {
+                                            sendOptionsExpanded = false
+                                            onSendSilentClick()
+                                        },
+                                        onSchedule = {
+                                            sendOptionsExpanded = false
+                                            onOpenSchedulePicker()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
 
-                    val hasText = draftText.isNotBlank()
-                    Surface(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                onClick = {
-                                    if (hasText) onSendClick() else onStartRecording()
-                                },
-                                onLongClick = {
-                                    if (hasText) onSendSilentClick()
+                    // Matches WhatsApp Android composer:
+                    // ([Emoji] [Input Field] [Attach] [Camera]) + (Mic / Send FAB)
+                    ChatLayoutMode.WHATSAPP -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(26.dp),
+                                color = composerBg,
+                                border = borderStroke,
+                                shadowElevation = shadowElev,
+                                tonalElevation = if (palette != null) 0.dp else 2.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = onToggleEmojiPanel) {
+                                        Icon(
+                                            imageVector = emojiIcon,
+                                            contentDescription = "Emoji & Stickers",
+                                            tint = if (isEmojiPanelOpen) accentColor else mutedColor
+                                        )
+                                    }
+
+                                    ComposerInputField(
+                                        draftText = draftText,
+                                        onDraftChange = onDraftChange,
+                                        textColor = composerText,
+                                        placeholderColor = mutedColor,
+                                        cursorColor = accentColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    IconButton(onClick = onOpenAttachments) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AttachFile,
+                                            contentDescription = "Attach media",
+                                            tint = mutedColor
+                                        )
+                                    }
+
+                                    if (!hasText) {
+                                        IconButton(onClick = onCameraClick) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CameraAlt,
+                                                contentDescription = "Take photo with camera",
+                                                tint = mutedColor
+                                            )
+                                        }
+                                    }
                                 }
-                            ),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shadowElevation = 2.dp
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (hasText) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
-                                contentDescription = if (hasText) "Send (long press for silent)" else "Record voice message"
-                            )
+                            }
+
+                            Box {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (hasText) onSendClick() else onStartRecording()
+                                            },
+                                            onLongClick = {
+                                                if (hasText) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    sendOptionsExpanded = true
+                                                }
+                                            }
+                                        ),
+                                    shape = CircleShape,
+                                    color = accentColor,
+                                    contentColor = onAccentColor,
+                                    shadowElevation = 1.dp
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (hasText) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                                            contentDescription = if (hasText) {
+                                                "Send (long press for silent or schedule)"
+                                            } else {
+                                                "Record voice message"
+                                            },
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
+
+                                SendLongPressMenu(
+                                    expanded = sendOptionsExpanded && hasText,
+                                    onDismiss = { sendOptionsExpanded = false },
+                                    onSendSilent = {
+                                        sendOptionsExpanded = false
+                                        onSendSilentClick()
+                                    },
+                                    onSchedule = {
+                                        sendOptionsExpanded = false
+                                        onOpenSchedulePicker()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -291,10 +555,77 @@ fun ExpressiveFloatingComposer(
 }
 
 @Composable
+private fun SendLongPressMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onSendSilent: () -> Unit,
+    onSchedule: () -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss
+    ) {
+        DropdownMenuItem(
+            text = { Text("Send Without Sound") },
+            leadingIcon = {
+                Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = null)
+            },
+            onClick = onSendSilent
+        )
+        DropdownMenuItem(
+            text = { Text("Schedule Message") },
+            leadingIcon = {
+                Icon(Icons.Rounded.Schedule, contentDescription = null)
+            },
+            onClick = onSchedule
+        )
+    }
+}
+
+@Composable
+private fun ComposerInputField(
+    draftText: String,
+    onDraftChange: (String) -> Unit,
+    textColor: Color,
+    placeholderColor: Color,
+    cursorColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.padding(vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (draftText.isEmpty()) {
+            Text(
+                text = "Message",
+                style = MaterialTheme.typography.bodyLarge,
+                color = placeholderColor
+            )
+        }
+        BasicTextField(
+            value = draftText,
+            onValueChange = onDraftChange,
+            maxLines = 5,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = textColor
+            ),
+            cursorBrush = SolidColor(cursorColor),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
 private fun VoiceRecordingBar(
     seconds: Int,
+    composerBg: Color,
+    textColor: Color,
+    mutedColor: Color,
+    accentColor: Color,
+    onAccentColor: Color,
     onCancel: () -> Unit,
-    onSend: () -> Unit
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "micPulse")
     val dotAlpha by pulseTransition.animateFloat(
@@ -306,9 +637,9 @@ private fun VoiceRecordingBar(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = composerBg,
         tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -331,12 +662,13 @@ private fun VoiceRecordingBar(
                 Text(
                     text = ChatMessage.formatDuration(seconds),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = textColor
                 )
                 Text(
                     text = "Recording voice...",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = mutedColor
                 )
             }
 
@@ -353,13 +685,13 @@ private fun VoiceRecordingBar(
                         .clip(CircleShape)
                         .clickable(onClick = onSend),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary
+                    color = accentColor
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
                             contentDescription = "Send voice message",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = onAccentColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -373,7 +705,8 @@ private fun VoiceRecordingBar(
 @Composable
 private fun EmojiAndStickerPanel(
     onEmojiClick: (String) -> Unit,
-    onStickerClick: (String, String) -> Unit
+    onStickerClick: (String, String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val emojis = remember {
@@ -397,7 +730,7 @@ private fun EmojiAndStickerPanel(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             SecondaryTabRow(
@@ -926,7 +1259,9 @@ internal fun ChatProfileInfoSheetContent(
 ) {
     val mediaCount = messages.count { it.content is MessageContent.Photo }
     val filesCount = messages.count { it.content is MessageContent.Document }
-    val voiceCount = messages.count { it.content is MessageContent.VoiceNote }
+    val voiceCount = messages.count {
+        it.content is MessageContent.VoiceNote || it.content is MessageContent.VideoNote
+    }
 
     Column(
         modifier = Modifier
@@ -1019,7 +1354,269 @@ internal fun ChatProfileInfoSheetContent(
                     }
                 }
                 Text("Documents & Files: $filesCount", style = MaterialTheme.typography.bodyMedium)
-                Text("Voice Messages: $voiceCount", style = MaterialTheme.typography.bodyMedium)
+                Text("Voice & Video Messages: $voiceCount", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduleMessageSheet(
+    messagePreview: String,
+    allowSendWhenOnline: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmSchedule: (scheduleAtEpochSeconds: Long?, sendWhenOnline: Boolean) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var selectedDateMillis by remember { mutableStateOf<Long?>(null) }
+
+    val nowSeconds = remember { System.currentTimeMillis() / 1000L }
+    val tonightEpoch = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 20)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis() + 60_000L) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }.timeInMillis / 1000L
+    }
+    val tomorrowMorningEpoch = remember {
+        Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+        }.timeInMillis / 1000L
+    }
+    val timeFormat = remember { SimpleDateFormat("EEE, MMM d 'at' HH:mm", Locale.getDefault()) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Schedule Message",
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = "\"$messagePreview\"",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+            MessageSheetAction(
+                icon = Icons.Rounded.Schedule,
+                label = "In 15 minutes (${timeFormat.format(Date((nowSeconds + 900L) * 1000L))})",
+                onClick = { onConfirmSchedule(nowSeconds + 900L, false) }
+            )
+            MessageSheetAction(
+                icon = Icons.Rounded.Schedule,
+                label = "In 1 hour (${timeFormat.format(Date((nowSeconds + 3600L) * 1000L))})",
+                onClick = { onConfirmSchedule(nowSeconds + 3600L, false) }
+            )
+            MessageSheetAction(
+                icon = Icons.Rounded.Schedule,
+                label = "Evening (${timeFormat.format(Date(tonightEpoch * 1000L))})",
+                onClick = { onConfirmSchedule(tonightEpoch, false) }
+            )
+            MessageSheetAction(
+                icon = Icons.Rounded.Schedule,
+                label = "Tomorrow morning (${timeFormat.format(Date(tomorrowMorningEpoch * 1000L))})",
+                onClick = { onConfirmSchedule(tomorrowMorningEpoch, false) }
+            )
+            if (allowSendWhenOnline) {
+                MessageSheetAction(
+                    icon = Icons.Rounded.Wifi,
+                    label = "Send when online",
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = { onConfirmSchedule(null, true) }
+                )
+            }
+            MessageSheetAction(
+                icon = Icons.Rounded.Edit,
+                label = "Pick custom date & time...",
+                tint = MaterialTheme.colorScheme.primary,
+                onClick = { showDatePicker = true }
+            )
+        }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        selectedDateMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
+                        showDatePicker = false
+                        showTimePicker = true
+                    }
+                ) {
+                    Text("Next")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showTimePicker) {
+        val calNow = remember { Calendar.getInstance().apply { add(Calendar.MINUTE, 10) } }
+        val timePickerState = rememberTimePickerState(
+            initialHour = calNow.get(Calendar.HOUR_OF_DAY),
+            initialMinute = calNow.get(Calendar.MINUTE),
+            is24Hour = true
+        )
+        Dialog(onDismissRequest = { showTimePicker = false }) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Choose send time",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TimePicker(state = timePickerState)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showTimePicker = false }) {
+                            Text("Cancel")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                                    timeInMillis = selectedDateMillis ?: System.currentTimeMillis()
+                                }
+                                val localCal = Calendar.getInstance().apply {
+                                    set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                    set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                    set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                    set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                                    set(Calendar.MINUTE, timePickerState.minute)
+                                    set(Calendar.SECOND, 0)
+                                }
+                                val minAllowed = (System.currentTimeMillis() / 1000L) + 30L
+                                val chosen = (localCal.timeInMillis / 1000L).coerceAtLeast(minAllowed)
+                                showTimePicker = false
+                                onConfirmSchedule(chosen, false)
+                            }
+                        ) {
+                            Text("Schedule")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduledMessagesQueueSheet(
+    scheduledMessages: List<ChatMessage>,
+    onDismiss: () -> Unit,
+    onSendNow: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dateFormat = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Scheduled Messages (${scheduledMessages.size})",
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(scheduledMessages, key = { it.id }) { msg ->
+                    val whenLabel = when {
+                        msg.scheduleWhenOnline -> "Send when online"
+                        msg.scheduledForEpochSeconds != null ->
+                            "Scheduled for ${dateFormat.format(Date(msg.scheduledForEpochSeconds * 1000L))}"
+                        else -> "Scheduled"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = whenLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = msg.previewSnippet(),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { onDelete(msg.id) }) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Button(
+                                    onClick = { onSendNow(msg.id) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Send Now")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

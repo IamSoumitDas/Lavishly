@@ -32,6 +32,7 @@ import kotlin.time.Duration.Companion.milliseconds
 data class ChatDetailUiState(
     val chat: ChatItem? = null,
     val messages: List<ChatMessage> = emptyList(),
+    val scheduledMessages: List<ChatMessage> = emptyList(),
     val pinnedMessage: ChatMessage? = null,
     val draftText: String = "",
     val replyingTo: ChatMessage? = null,
@@ -44,11 +45,16 @@ data class ChatDetailUiState(
     val isEmojiPanelOpen: Boolean = false,
     val isAttachmentSheetOpen: Boolean = false,
     val isPollCreatorOpen: Boolean = false,
+    val isSchedulePickerOpen: Boolean = false,
+    val isScheduledQueueSheetOpen: Boolean = false,
     val isChatInfoOpen: Boolean = false,
+    val isVideoNoteMode: Boolean = false,
+    val isRecordingVideoNote: Boolean = false,
     val isRecordingVoice: Boolean = false,
     val recordingSeconds: Int = 0,
     val playingVoiceMessageId: String? = null,
     val playingVoiceProgress: Float = 0f,
+    val playingVideoNoteMessageId: String? = null,
     val contextMenuMessage: ChatMessage? = null,
     val forwardingMessage: ChatMessage? = null,
     val isPartnerTyping: Boolean = false,
@@ -77,11 +83,16 @@ private data class ChatDetailInteraction(
     val isEmojiPanelOpen: Boolean = false,
     val isAttachmentSheetOpen: Boolean = false,
     val isPollCreatorOpen: Boolean = false,
+    val isSchedulePickerOpen: Boolean = false,
+    val isScheduledQueueSheetOpen: Boolean = false,
     val isChatInfoOpen: Boolean = false,
+    val isVideoNoteMode: Boolean = false,
+    val isRecordingVideoNote: Boolean = false,
     val isRecordingVoice: Boolean = false,
     val recordingSeconds: Int = 0,
     val playingVoiceMessageId: String? = null,
     val playingVoiceProgress: Float = 0f,
+    val playingVideoNoteMessageId: String? = null,
     val contextMenuMessageId: String? = null,
     val forwardingMessageId: String? = null,
     val isPartnerTyping: Boolean = false,
@@ -117,12 +128,17 @@ class ChatDetailViewModel(
         .filterNotNull()
         .flatMapLatest { chat -> messagesRepository.observeMessages(chat) }
 
+    private val activeScheduledFlow = activeChatFlow
+        .filterNotNull()
+        .flatMapLatest { chat -> messagesRepository.observeScheduledMessages(chat) }
+
     val uiState: StateFlow<ChatDetailUiState> = combine(
         activeChatFlow,
         activeMessagesFlow,
+        activeScheduledFlow,
         interaction,
         clockMillisFlow
-    ) { chat, messages, ui, now ->
+    ) { chat, messages, scheduledMessages, ui, now ->
         val query = ui.searchQuery.trim().lowercase()
         val matches = if (ui.isSearchOpen && query.isNotEmpty()) {
             messages.filter { it.previewSnippet().lowercase().contains(query) }.map { it.id }
@@ -134,6 +150,7 @@ class ChatDetailViewModel(
         ChatDetailUiState(
             chat = chat,
             messages = messages,
+            scheduledMessages = scheduledMessages,
             pinnedMessage = messages.lastOrNull { it.isPinned },
             draftText = ui.draftText,
             replyingTo = messages.firstOrNull { it.id == ui.replyingToId },
@@ -146,11 +163,16 @@ class ChatDetailViewModel(
             isEmojiPanelOpen = ui.isEmojiPanelOpen,
             isAttachmentSheetOpen = ui.isAttachmentSheetOpen,
             isPollCreatorOpen = ui.isPollCreatorOpen,
+            isSchedulePickerOpen = ui.isSchedulePickerOpen,
+            isScheduledQueueSheetOpen = ui.isScheduledQueueSheetOpen,
             isChatInfoOpen = ui.isChatInfoOpen,
+            isVideoNoteMode = ui.isVideoNoteMode,
+            isRecordingVideoNote = ui.isRecordingVideoNote,
             isRecordingVoice = ui.isRecordingVoice,
             recordingSeconds = ui.recordingSeconds,
             playingVoiceMessageId = ui.playingVoiceMessageId,
             playingVoiceProgress = ui.playingVoiceProgress,
+            playingVideoNoteMessageId = ui.playingVideoNoteMessageId,
             contextMenuMessage = messages.firstOrNull { it.id == ui.contextMenuMessageId },
             forwardingMessage = messages.firstOrNull { it.id == ui.forwardingMessageId },
             isPartnerTyping = ui.isPartnerTyping,
@@ -302,6 +324,119 @@ class ChatDetailViewModel(
             true,
             sent.deliveryStatus
         )
+    }
+
+    fun openSchedulePicker() {
+        if (interaction.value.draftText.isBlank()) return
+        interaction.update { it.copy(isSchedulePickerOpen = true) }
+    }
+
+    fun dismissSchedulePicker() {
+        interaction.update { it.copy(isSchedulePickerOpen = false) }
+    }
+
+    fun scheduleCurrentDraft(scheduleAtEpochSeconds: Long?, sendWhenOnline: Boolean = false) {
+        val chat = activeChatFlow.value ?: return
+        val text = interaction.value.draftText.trim()
+        if (text.isEmpty()) {
+            interaction.update { it.copy(isSchedulePickerOpen = false) }
+            return
+        }
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        messagesRepository.sendTextMessage(
+            chatId = chat.id,
+            text = text,
+            replyTo = replyTarget,
+            isSilent = false,
+            selfDestructSeconds = activeTimerSeconds(chat),
+            scheduleAtEpochSeconds = scheduleAtEpochSeconds,
+            sendWhenOnline = sendWhenOnline
+        )
+        val statusMsg = if (sendWhenOnline) {
+            "Scheduled to send when online"
+        } else {
+            "Message scheduled"
+        }
+        interaction.update {
+            it.copy(
+                draftText = "",
+                replyingToId = null,
+                isSchedulePickerOpen = false,
+                snackbarMessage = statusMsg
+            )
+        }
+    }
+
+    fun openScheduledQueueSheet() {
+        interaction.update { it.copy(isScheduledQueueSheetOpen = true) }
+    }
+
+    fun dismissScheduledQueueSheet() {
+        interaction.update { it.copy(isScheduledQueueSheetOpen = false) }
+    }
+
+    fun sendScheduledNow(messageId: String) {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.sendScheduledMessageNow(chat.id, messageId)
+        interaction.update { it.copy(snackbarMessage = "Scheduled message sent now") }
+    }
+
+    fun deleteScheduledMessage(messageId: String) {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.deleteScheduledMessages(chat.id, setOf(messageId))
+        interaction.update { it.copy(snackbarMessage = "Scheduled message deleted") }
+    }
+
+    fun toggleComposerRecordMode() {
+        interaction.update { it.copy(isVideoNoteMode = !it.isVideoNoteMode) }
+    }
+
+    fun openVideoNoteRecorder() {
+        if (interaction.value.isRecordingVideoNote || interaction.value.isRecordingVoice) return
+        interaction.update {
+            it.copy(
+                isRecordingVideoNote = true,
+                isEmojiPanelOpen = false,
+                isAttachmentSheetOpen = false
+            )
+        }
+    }
+
+    fun cancelVideoNoteRecorder() {
+        interaction.update { it.copy(isRecordingVideoNote = false) }
+    }
+
+    fun sendRecordedVideoNote(
+        videoPath: String,
+        thumbnailPath: String?,
+        durationSeconds: Int
+    ) {
+        val chat = activeChatFlow.value ?: return
+        interaction.update { it.copy(isRecordingVideoNote = false) }
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.VideoNote(
+                durationSeconds = durationSeconds.coerceIn(1, 60),
+                localPath = videoPath,
+                thumbnailPath = thumbnailPath
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun toggleVideoNotePlayback(messageId: String) {
+        interaction.update {
+            val next = if (it.playingVideoNoteMessageId == messageId) null else messageId
+            it.copy(playingVideoNoteMessageId = next, playingVoiceMessageId = null)
+        }
     }
 
     fun sendSticker(stickerEmoji: String, label: String) {

@@ -43,7 +43,8 @@ data class ChatItem(
     val lastMessageFromMe: Boolean = false,
     val selfDestructSeconds: Int = 0,
     val encryptionKeyHex: String? = null,
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    val peerUserId: Long? = null
 ) {
     val initials: String
         get() = title

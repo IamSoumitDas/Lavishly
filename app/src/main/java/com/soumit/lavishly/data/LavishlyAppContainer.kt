@@ -2,6 +2,7 @@ package com.soumit.lavishly.data
 
 import android.content.Context
 import com.soumit.lavishly.data.auth.AuthRepository
+import com.soumit.lavishly.data.calls.CallController
 import com.soumit.lavishly.data.chat.AndroidVoiceAudioManager
 import com.soumit.lavishly.data.chat.ChatMessagesRepository
 import com.soumit.lavishly.data.chat.VoiceAudioManager
@@ -9,6 +10,7 @@ import com.soumit.lavishly.data.chats.ChatsRepository
 import com.soumit.lavishly.data.settings.LocalSettingsRepository
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.telegram.TdlibAuthRepository
+import com.soumit.lavishly.data.telegram.TdlibCallController
 import com.soumit.lavishly.data.telegram.TdlibChatMessagesRepository
 import com.soumit.lavishly.data.telegram.TdlibChatsRepository
 import com.soumit.lavishly.data.telegram.TdlibClientManager
@@ -34,6 +36,7 @@ class LavishlyAppContainer(context: Context) {
     val authRepository: AuthRepository = TdlibAuthRepository(tdlibManager)
     val chatsRepository: ChatsRepository = TdlibChatsRepository(tdlibManager)
     val chatMessagesRepository: ChatMessagesRepository = TdlibChatMessagesRepository(tdlibManager)
+    val callController: CallController = TdlibCallController(appContext, tdlibManager)
     val voiceAudioManager: VoiceAudioManager = AndroidVoiceAudioManager(appContext)
     val settingsRepository: SettingsRepository = LocalSettingsRepository(appContext)
     val appUpdateRepository: AppUpdateRepository = GitHubReleaseRepository()

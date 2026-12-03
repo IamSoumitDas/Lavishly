@@ -7,6 +7,12 @@ import com.soumit.lavishly.data.settings.PrivacyPreferences
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.settings.StoragePreferences
 import com.soumit.lavishly.data.settings.ThemeMode
+import com.soumit.lavishly.ui.theme.BubbleFillMode
+import com.soumit.lavishly.ui.theme.BubbleStyle
+import com.soumit.lavishly.ui.theme.ChatColorConcept
+import com.soumit.lavishly.ui.theme.ChatDensity
+import com.soumit.lavishly.ui.theme.ChatLayoutMode
+import com.soumit.lavishly.ui.theme.WallpaperPattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +96,47 @@ class SettingsViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun chatThemeSelection_andCustomizations_updateAppearanceState() = runTest {
+        val repo = FakeSettingsRepository()
+        val vm = SettingsViewModel(repo)
+        val collectJob = launch(testDispatcher) { vm.uiState.collect {} }
+
+        vm.selectChatColorConcept(ChatColorConcept.BABY_SKY, applyDefaultStyle = true)
+        var appearance = vm.uiState.value.settings.appearance
+        assertEquals(ChatColorConcept.BABY_SKY, appearance.chatColorConcept)
+        assertEquals(BubbleStyle.FLUFFY_CLOUD, appearance.bubbleStyle)
+        assertEquals(WallpaperPattern.CLOUDS, appearance.wallpaperPattern)
+
+        // Switching color while keeping current style preserves custom bubble/wallpaper
+        vm.setBubbleStyle(BubbleStyle.THOUGHT_CLOUD)
+        vm.setWallpaperPattern(WallpaperPattern.HEARTS)
+        vm.selectChatColorConcept(ChatColorConcept.BABY_BLUSH, applyDefaultStyle = false)
+        appearance = vm.uiState.value.settings.appearance
+        assertEquals(ChatColorConcept.BABY_BLUSH, appearance.chatColorConcept)
+        assertEquals(BubbleStyle.THOUGHT_CLOUD, appearance.bubbleStyle)
+        assertEquals(WallpaperPattern.HEARTS, appearance.wallpaperPattern)
+
+        // Changing color concept never changes layout mode or app-wide flag
+        vm.setChatLayoutMode(ChatLayoutMode.WHATSAPP)
+        vm.setApplyThemeAppWide(false)
+        vm.selectChatColorConcept(ChatColorConcept.LULLABY_NIGHTLIGHT, applyDefaultStyle = true)
+        appearance = vm.uiState.value.settings.appearance
+        assertEquals(ChatLayoutMode.WHATSAPP, appearance.chatLayoutMode)
+        assertFalse(appearance.applyThemeAppWide)
+
+        // Individual customization setters
+        vm.setBubbleFillMode(BubbleFillMode.BOLD_ACCENT)
+        vm.setChatDensity(ChatDensity.COMPACT)
+        vm.setHairlineBorders(false)
+        appearance = vm.uiState.value.settings.appearance
+        assertEquals(BubbleFillMode.BOLD_ACCENT, appearance.bubbleFillMode)
+        assertEquals(ChatDensity.COMPACT, appearance.chatDensity)
+        assertFalse(appearance.hairlineBorders)
+
+        collectJob.cancel()
+    }
+
     private class FakeSettingsRepository : SettingsRepository {
         private val _settings = MutableStateFlow(AppSettingsState())
         override val settings: StateFlow<AppSettingsState> = _settings
@@ -130,10 +177,57 @@ class SettingsViewModelTest {
             }
         }
 
-        override fun updateThemeMode(mode: ThemeMode) {}
-        override fun updateDynamicColor(enabled: Boolean) {}
-        override fun updateMessageFontSize(sizeSp: Int) {}
-        override fun updateBubbleCornerRadius(radiusDp: Int) {}
+        override fun updateThemeMode(mode: ThemeMode) {
+            _settings.update { it.copy(appearance = it.appearance.copy(themeMode = mode)) }
+        }
+        override fun updateDynamicColor(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(dynamicColor = enabled)) }
+        }
+        override fun updateMessageFontSize(sizeSp: Int) {
+            _settings.update { it.copy(appearance = it.appearance.copy(messageFontSizeSp = sizeSp)) }
+        }
+        override fun updateBubbleCornerRadius(radiusDp: Int) {
+            _settings.update { it.copy(appearance = it.appearance.copy(bubbleCornerRadiusDp = radiusDp)) }
+        }
+        override fun selectChatColorConcept(concept: ChatColorConcept, applyDefaultStyle: Boolean) {
+            _settings.update { state ->
+                val updated = if (applyDefaultStyle) {
+                    val cfg = concept.defaultConfig
+                    state.appearance.copy(
+                        chatColorConcept = concept,
+                        bubbleStyle = cfg.bubbleStyle,
+                        bubbleFillMode = cfg.bubbleFill,
+                        wallpaperPattern = cfg.wallpaper,
+                        chatDensity = cfg.density,
+                        hairlineBorders = cfg.hairlineBorders
+                    )
+                } else {
+                    state.appearance.copy(chatColorConcept = concept)
+                }
+                state.copy(appearance = updated)
+            }
+        }
+        override fun updateChatLayoutMode(mode: ChatLayoutMode) {
+            _settings.update { it.copy(appearance = it.appearance.copy(chatLayoutMode = mode)) }
+        }
+        override fun updateApplyThemeAppWide(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(applyThemeAppWide = enabled)) }
+        }
+        override fun updateBubbleStyle(style: BubbleStyle) {
+            _settings.update { it.copy(appearance = it.appearance.copy(bubbleStyle = style)) }
+        }
+        override fun updateBubbleFillMode(mode: BubbleFillMode) {
+            _settings.update { it.copy(appearance = it.appearance.copy(bubbleFillMode = mode)) }
+        }
+        override fun updateWallpaperPattern(pattern: WallpaperPattern) {
+            _settings.update { it.copy(appearance = it.appearance.copy(wallpaperPattern = pattern)) }
+        }
+        override fun updateChatDensity(density: ChatDensity) {
+            _settings.update { it.copy(appearance = it.appearance.copy(chatDensity = density)) }
+        }
+        override fun updateHairlineBorders(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(hairlineBorders = enabled)) }
+        }
         override fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences) {}
         override fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences) {
             _settings.update { it.copy(privacy = transform(it.privacy)) }

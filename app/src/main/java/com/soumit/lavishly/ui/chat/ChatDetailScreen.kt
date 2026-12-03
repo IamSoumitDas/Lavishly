@@ -15,7 +15,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -49,11 +52,14 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.soumit.lavishly.data.chat.ChatMessage
@@ -93,7 +100,12 @@ import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
+import com.soumit.lavishly.data.settings.AppearancePreferences
 import com.soumit.lavishly.data.settings.StoragePreferences
+import com.soumit.lavishly.ui.theme.ChatColorPalette
+import com.soumit.lavishly.ui.theme.ChatDensity
+import com.soumit.lavishly.ui.theme.ChatLayoutMode
+import com.soumit.lavishly.ui.theme.ChatWallpaperCanvas
 import com.soumit.lavishly.ui.chat.components.AttachmentPickerSheet
 import com.soumit.lavishly.ui.chat.components.ChatProfileInfoSheet
 import com.soumit.lavishly.ui.chat.components.CreatePollDialog
@@ -102,6 +114,9 @@ import com.soumit.lavishly.ui.chat.components.ExpressiveFloatingComposer
 import com.soumit.lavishly.ui.chat.components.ExpressiveMessageRow
 import com.soumit.lavishly.ui.chat.components.ForwardMessageSheet
 import com.soumit.lavishly.ui.chat.components.MessageContextActionsSheet
+import com.soumit.lavishly.ui.chat.components.ScheduleMessageSheet
+import com.soumit.lavishly.ui.chat.components.ScheduledMessagesQueueSheet
+import com.soumit.lavishly.ui.chat.components.VideoNoteRecorderOverlay
 import com.soumit.lavishly.ui.media.MediaGalleryItem
 import com.soumit.lavishly.ui.media.MediaViewerScreen
 import com.soumit.lavishly.ui.secret.EncryptionKeyIdenticonSheet
@@ -125,8 +140,14 @@ fun ChatDetailRoute(
     onSelfDestructTimerChanged: (String, Int) -> Unit = { _, _ -> },
     messageFontSizeSp: Int = 16,
     bubbleCornerRadiusDp: Int = 22,
+    appearance: AppearancePreferences = AppearancePreferences(
+        messageFontSizeSp = messageFontSizeSp,
+        bubbleCornerRadiusDp = bubbleCornerRadiusDp
+    ),
+    isDarkTheme: Boolean = isSystemInDarkTheme(),
     viewModel: ChatDetailViewModel = viewModel(),
-    onSuppressNextBackgroundLock: () -> Unit = {}
+    onSuppressNextBackgroundLock: () -> Unit = {},
+    onStartCall: (ChatItem, Boolean) -> Unit = { _, _ -> }
 ) {
     LaunchedEffect(chat.id) {
         viewModel.bindChat(chat, onChatSummaryUpdated, onSelfDestructTimerChanged)
@@ -143,8 +164,11 @@ fun ChatDetailRoute(
         forwardTargets = allChats.filter { it.id != chat.id },
         messageFontSizeSp = messageFontSizeSp,
         bubbleCornerRadiusDp = bubbleCornerRadiusDp,
+        appearance = appearance,
+        isDarkTheme = isDarkTheme,
         onBack = {
             when {
+                uiState.isRecordingVideoNote -> viewModel.cancelVideoNoteRecorder()
                 uiState.viewingMediaMessageId != null -> viewModel.closeMediaViewer()
                 uiState.isMultiSelectMode -> viewModel.clearSelection()
                 uiState.isSearchOpen -> viewModel.closeSearch()
@@ -213,7 +237,21 @@ fun ChatDetailRoute(
         onLoadOlderMessages = viewModel::loadOlderMessages,
         onSendPhoto = { path, title -> viewModel.sendPickedPhoto(path, title) },
         onSendDocument = viewModel::sendPickedDocument,
-        onSuppressNextBackgroundLock = onSuppressNextBackgroundLock
+        onSuppressNextBackgroundLock = onSuppressNextBackgroundLock,
+        onStartVoiceCall = { onStartCall(uiState.chat ?: chat, false) },
+        onStartVideoCall = { onStartCall(uiState.chat ?: chat, true) },
+        onToggleRecordMode = viewModel::toggleComposerRecordMode,
+        onStartVideoNoteRecording = viewModel::openVideoNoteRecorder,
+        onCancelVideoNoteRecording = viewModel::cancelVideoNoteRecorder,
+        onSendVideoNote = viewModel::sendRecordedVideoNote,
+        onToggleVideoNotePlay = viewModel::toggleVideoNotePlayback,
+        onOpenSchedulePicker = viewModel::openSchedulePicker,
+        onDismissSchedulePicker = viewModel::dismissSchedulePicker,
+        onConfirmSchedule = viewModel::scheduleCurrentDraft,
+        onOpenScheduledQueue = viewModel::openScheduledQueueSheet,
+        onDismissScheduledQueue = viewModel::dismissScheduledQueueSheet,
+        onSendScheduledNow = viewModel::sendScheduledNow,
+        onDeleteScheduled = viewModel::deleteScheduledMessage
     )
 }
 
@@ -278,10 +316,29 @@ fun ChatDetailScreen(
     onClearSnackbar: () -> Unit,
     messageFontSizeSp: Int = 16,
     bubbleCornerRadiusDp: Int = 22,
+    appearance: AppearancePreferences = AppearancePreferences(
+        messageFontSizeSp = messageFontSizeSp,
+        bubbleCornerRadiusDp = bubbleCornerRadiusDp
+    ),
+    isDarkTheme: Boolean = isSystemInDarkTheme(),
     onLoadOlderMessages: () -> Unit = {},
     onSendPhoto: (localPath: String, title: String) -> Unit = { _, _ -> },
     onSendDocument: (localPath: String, fileName: String, fileSize: String, mimeLabel: String) -> Unit = { _, _, _, _ -> },
-    onSuppressNextBackgroundLock: () -> Unit = {}
+    onSuppressNextBackgroundLock: () -> Unit = {},
+    onStartVoiceCall: () -> Unit = {},
+    onStartVideoCall: () -> Unit = {},
+    onToggleRecordMode: () -> Unit = {},
+    onStartVideoNoteRecording: () -> Unit = {},
+    onCancelVideoNoteRecording: () -> Unit = {},
+    onSendVideoNote: (videoPath: String, thumbnailPath: String?, durationSeconds: Int) -> Unit = { _, _, _ -> },
+    onToggleVideoNotePlay: (String) -> Unit = {},
+    onOpenSchedulePicker: () -> Unit = {},
+    onDismissSchedulePicker: () -> Unit = {},
+    onConfirmSchedule: (Long?, Boolean) -> Unit = { _, _ -> },
+    onOpenScheduledQueue: () -> Unit = {},
+    onDismissScheduledQueue: () -> Unit = {},
+    onSendScheduledNow: (String) -> Unit = {},
+    onDeleteScheduled: (String) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -289,6 +346,122 @@ fun ChatDetailScreen(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    var pendingCameraPhotoFile by remember { mutableStateOf<File?>(null) }
+    var pendingCallIsVideo by remember { mutableStateOf<Boolean?>(null) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraPhotoFile
+        pendingCameraPhotoFile = null
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            onSendPhoto(file.absolutePath, "Camera Photo")
+        } else {
+            file?.delete()
+        }
+    }
+
+    fun launchSystemCameraCapture() {
+        runCatching {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val photoFile = File(dir, "cam_${System.currentTimeMillis()}.jpg")
+            pendingCameraPhotoFile = photoFile
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile
+            )
+            onSuppressNextBackgroundLock()
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraPhotoFile?.delete()
+            pendingCameraPhotoFile = null
+            onShowSnackbar("Unable to launch camera")
+        }
+    }
+
+    val cameraPermissionForPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchSystemCameraCapture()
+        } else {
+            onShowSnackbar("Camera permission is needed to take photos")
+        }
+    }
+
+    val handleCameraPhotoClick = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchSystemCameraCapture()
+        } else {
+            onSuppressNextBackgroundLock()
+            cameraPermissionForPhotoLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val videoNotePermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val camOk = results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val micOk = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (camOk && micOk) {
+            onStartVideoNoteRecording()
+        } else {
+            onShowSnackbar("Camera and Microphone permissions are needed for video messages")
+        }
+    }
+
+    val handleStartVideoNoteRecording = {
+        val camOk = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (camOk && micOk) {
+            onStartVideoNoteRecording()
+        } else {
+            onSuppressNextBackgroundLock()
+            videoNotePermissionsLauncher.launch(
+                arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            )
+        }
+    }
+
+    val callPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val isVideo = pendingCallIsVideo ?: false
+        pendingCallIsVideo = null
+        val micOk = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camOk = !isVideo || results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (micOk && camOk) {
+            if (isVideo) onStartVideoCall() else onStartVoiceCall()
+        } else {
+            onShowSnackbar("Microphone${if (isVideo) " & Camera" else ""} permission required for calls")
+        }
+    }
+
+    fun handleStartCall(isVideo: Boolean) {
+        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camOk = !isVideo || ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (micOk && camOk) {
+            if (isVideo) onStartVideoCall() else onStartVoiceCall()
+        } else {
+            pendingCallIsVideo = isVideo
+            onSuppressNextBackgroundLock()
+            val needed = if (isVideo) {
+                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            } else {
+                arrayOf(Manifest.permission.RECORD_AUDIO)
+            }
+            callPermissionsLauncher.launch(needed)
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -414,11 +587,23 @@ fun ChatDetailScreen(
         }
     }
 
+    val effectiveAppearance = remember(appearance, messageFontSizeSp, bubbleCornerRadiusDp) {
+        appearance.copy(
+            messageFontSizeSp = messageFontSizeSp,
+            bubbleCornerRadiusDp = bubbleCornerRadiusDp
+        )
+    }
+    val themePalette = effectiveAppearance.chatColorConcept.palette(
+        dark = isDarkTheme,
+        materialColorScheme = MaterialTheme.colorScheme
+    )
+    val isCompactDensity = effectiveAppearance.chatDensity == ChatDensity.COMPACT
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = themePalette.canvasBg,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
@@ -428,6 +613,7 @@ fun ChatDetailScreen(
                         MultiSelectTopBar(
                             selectedCount = uiState.selectedMessageIds.size,
                             allowForward = chat.chatType != ChatType.SECRET,
+                            palette = themePalette,
                             onClear = onClearSelection,
                             onCopy = {
                                 val copied = uiState.messages
@@ -453,6 +639,7 @@ fun ChatDetailScreen(
                             query = uiState.searchQuery,
                             matchCount = uiState.searchMatchIds.size,
                             currentIndex = uiState.currentSearchMatchIndex,
+                            palette = themePalette,
                             onQueryChange = onSearchQueryChange,
                             onPrev = onPrevSearchMatch,
                             onNext = onNextSearchMatch,
@@ -464,9 +651,14 @@ fun ChatDetailScreen(
                         ChatDetailTopBar(
                             chat = chat,
                             isPartnerTyping = uiState.isPartnerTyping,
+                            palette = themePalette,
+                            layoutMode = effectiveAppearance.chatLayoutMode,
+                            hairlineBorders = effectiveAppearance.hairlineBorders,
                             onBack = onBack,
                             onTitleClick = onOpenChatInfo,
                             onSearchClick = onOpenSearch,
+                            onVoiceCallClick = { handleStartCall(isVideo = false) },
+                            onVideoCallClick = { handleStartCall(isVideo = true) },
                             onToggleMute = onToggleMute,
                             onOpenSelfDestruct = onOpenSelfDestructPicker,
                             onOpenEncryptionKey = onOpenEncryptionKeySheet,
@@ -488,8 +680,17 @@ fun ChatDetailScreen(
                 uiState.pinnedMessage?.let { pinned ->
                     PinnedMessageBanner(
                         pinnedMessage = pinned,
+                        palette = themePalette,
                         onClick = { jumpToMessage(pinned.id) },
                         onUnpin = { onPinToggle(pinned.id) }
+                    )
+                }
+
+                if (uiState.scheduledMessages.isNotEmpty()) {
+                    ScheduledMessagesBanner(
+                        count = uiState.scheduledMessages.size,
+                        palette = themePalette,
+                        onClick = onOpenScheduledQueue
                     )
                 }
             }
@@ -502,9 +703,12 @@ fun ChatDetailScreen(
                 isRecordingVoice = uiState.isRecordingVoice,
                 recordingSeconds = uiState.recordingSeconds,
                 isEmojiPanelOpen = uiState.isEmojiPanelOpen,
+                appearance = effectiveAppearance,
+                palette = themePalette,
                 onDraftChange = onDraftChange,
                 onToggleEmojiPanel = onToggleEmojiPanel,
                 onOpenAttachments = onOpenAttachments,
+                onCameraClick = handleCameraPhotoClick,
                 onSendClick = onSendText,
                 onSendSilentClick = onSendSilent,
                 onStartRecording = handleStartRecording,
@@ -512,7 +716,11 @@ fun ChatDetailScreen(
                 onSendRecording = onSendRecording,
                 onClearReplyOrEdit = onClearReplyOrEdit,
                 onAppendEmoji = onAppendEmoji,
-                onSendSticker = onSendSticker
+                onSendSticker = onSendSticker,
+                isVideoNoteMode = uiState.isVideoNoteMode,
+                onToggleRecordMode = onToggleRecordMode,
+                onStartVideoNoteRecording = handleStartVideoNoteRecording,
+                onOpenSchedulePicker = onOpenSchedulePicker
             )
         }
     ) { innerPadding ->
@@ -521,6 +729,11 @@ fun ChatDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            ChatWallpaperCanvas(
+                pattern = effectiveAppearance.wallpaperPattern,
+                tint = themePalette.patternTint
+            )
+
             if (uiState.messages.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -528,7 +741,12 @@ fun ChatDetailScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = themePalette.incomingBubble,
+                        border = if (effectiveAppearance.hairlineBorders) {
+                            BorderStroke(0.5.dp, themePalette.divider)
+                        } else {
+                            null
+                        },
                         modifier = Modifier.padding(24.dp)
                     ) {
                         Column(
@@ -536,11 +754,15 @@ fun ChatDetailScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("No messages yet", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "No messages yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = themePalette.incomingText
+                            )
                             Text(
                                 text = "Send a message, voice note, photo, or poll to start the conversation.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = themePalette.mutedMeta
                             )
                         }
                     }
@@ -549,7 +771,10 @@ fun ChatDetailScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)
+                    contentPadding = PaddingValues(
+                        top = if (isCompactDensity) 4.dp else 8.dp,
+                        bottom = 16.dp
+                    )
                 ) {
                     itemsIndexed(
                         items = uiState.messages,
@@ -568,7 +793,13 @@ fun ChatDetailScreen(
                             next.senderName != message.senderName
 
                         if (showDateHeader) {
-                            DateGroupHeader(dateLabel = message.dateGroup)
+                            DateGroupHeader(
+                                dateLabel = message.dateGroup,
+                                palette = themePalette,
+                                bubbleStyle = effectiveAppearance.bubbleStyle,
+                                hairlineBorders = effectiveAppearance.hairlineBorders,
+                                isCompact = isCompactDensity
+                            )
                         }
 
                         ExpressiveMessageRow(
@@ -590,10 +821,14 @@ fun ChatDetailScreen(
                             onToggleVoicePlay = { onToggleVoicePlay(message) },
                             onVotePoll = { optionId -> onVotePoll(message.id, optionId) },
                             onPhotoClick = { onOpenMediaViewer(message.id) },
-                            messageFontSizeSp = messageFontSizeSp,
-                            bubbleCornerRadiusDp = bubbleCornerRadiusDp,
+                            isPlayingVideoNote = uiState.playingVideoNoteMessageId == message.id,
+                            onToggleVideoNotePlay = { onToggleVideoNotePlay(message.id) },
+                            messageFontSizeSp = effectiveAppearance.messageFontSizeSp,
+                            bubbleCornerRadiusDp = effectiveAppearance.bubbleCornerRadiusDp,
                             nowEpochMillis = uiState.nowEpochMillis,
-                            isBurning = message.id in uiState.burningMessageIds
+                            isBurning = message.id in uiState.burningMessageIds,
+                            appearance = effectiveAppearance,
+                            palette = themePalette
                         )
                     }
                 }
@@ -616,8 +851,8 @@ fun ChatDetailScreen(
                         }
                     },
                     shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = themePalette.topBarBg,
+                    contentColor = themePalette.accent
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -738,6 +973,33 @@ fun ChatDetailScreen(
             onDismiss = onDismissEncryptionKeySheet
         )
     }
+
+    if (uiState.isSchedulePickerOpen && uiState.draftText.isNotBlank()) {
+        ScheduleMessageSheet(
+            messagePreview = uiState.draftText.trim(),
+            allowSendWhenOnline = chat.chatType == ChatType.PRIVATE,
+            onDismiss = onDismissSchedulePicker,
+            onConfirmSchedule = onConfirmSchedule
+        )
+    }
+
+    if (uiState.isScheduledQueueSheetOpen && uiState.scheduledMessages.isNotEmpty()) {
+        ScheduledMessagesQueueSheet(
+            scheduledMessages = uiState.scheduledMessages,
+            onDismiss = onDismissScheduledQueue,
+            onSendNow = onSendScheduledNow,
+            onDelete = onDeleteScheduled
+        )
+    }
+
+    if (uiState.isRecordingVideoNote) {
+        VideoNoteRecorderOverlay(
+            accentColor = themePalette.accent,
+            onCancel = onCancelVideoNoteRecording,
+            onVideoRecorded = onSendVideoNote,
+            onError = onShowSnackbar
+        )
+    }
 }
 
 private data class CopiedPickerFile(
@@ -794,9 +1056,14 @@ private suspend fun copyUriToCache(
 private fun ChatDetailTopBar(
     chat: ChatItem,
     isPartnerTyping: Boolean,
+    palette: ChatColorPalette,
+    layoutMode: ChatLayoutMode,
+    hairlineBorders: Boolean,
     onBack: () -> Unit,
     onTitleClick: () -> Unit,
     onSearchClick: () -> Unit,
+    onVoiceCallClick: () -> Unit,
+    onVideoCallClick: () -> Unit,
     onToggleMute: () -> Unit,
     onOpenSelfDestruct: () -> Unit,
     onOpenEncryptionKey: () -> Unit,
@@ -815,151 +1082,219 @@ private fun ChatDetailTopBar(
         else -> "last seen recently"
     }
 
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back"
-                )
-            }
-        },
-        title = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onTitleClick)
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = CircleShape,
-                    color = Color(chat.avatarColorHex)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (chat.chatType == ChatType.SAVED_MESSAGES) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bookmark,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else {
-                            Text(
-                                text = chat.initials,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
+    val titleColor = if (chat.chatType == ChatType.SECRET) SecretEmerald else palette.topBarContent
+    val subtitleColor = when {
+        chat.chatType == ChatType.SECRET -> SecretEmerald
+        isPartnerTyping || chat.isTyping || chat.isOnline -> palette.topBarSubtitle
+        else -> palette.mutedMeta
+    }
 
-                Column(modifier = Modifier.weight(1f)) {
+    Surface(
+        color = palette.topBarBg,
+        shadowElevation = if (hairlineBorders) 0.dp else 1.dp
+    ) {
+        Column {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = palette.topBarBg,
+                    navigationIconContentColor = palette.topBarContent,
+                    actionIconContentColor = palette.topBarContent,
+                    titleContentColor = palette.topBarContent
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                title = {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onTitleClick)
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (chat.chatType == ChatType.SECRET) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Secret chat",
-                                tint = SecretEmerald,
-                                modifier = Modifier.size(16.dp)
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = Color(chat.avatarColorHex)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (chat.chatType == ChatType.SAVED_MESSAGES) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bookmark,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = chat.initials,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (chat.chatType == ChatType.SECRET) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Secret chat",
+                                        tint = SecretEmerald,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Text(
+                                    text = chat.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = titleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = subtitleColor,
+                                maxLines = 1
                             )
                         }
-                        Text(
-                            text = chat.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (chat.chatType == ChatType.SECRET) {
-                                SecretEmerald
+                    }
+                },
+                actions = {
+                    when (layoutMode) {
+                        ChatLayoutMode.TELEGRAM -> {
+                            // Matches Telegram ChatActivity ActionBar: contextual Search (Saved Messages) or Call + More
+                            if (chat.chatType == ChatType.SAVED_MESSAGES) {
+                                IconButton(onClick = onSearchClick) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Search in chat"
+                                    )
+                                }
                             } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = when {
-                            chat.chatType == ChatType.SECRET -> SecretEmerald
-                            isPartnerTyping || chat.isTyping || chat.isOnline -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1
-                    )
-                }
-            }
-        },
-        actions = {
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    if (chat.chatType == ChatType.SECRET) {
-                        DropdownMenuItem(
-                            text = { Text("Self-destruct timer") },
-                            leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenSelfDestruct()
+                                IconButton(onClick = onVoiceCallClick) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = "Voice call"
+                                    )
+                                }
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Encryption key") },
-                            leadingIcon = { Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenEncryptionKey()
-                            }
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Search in chat") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onSearchClick()
                         }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (chat.isMuted) "Unmute notifications" else "Mute notifications") },
-                        leadingIcon = {
-                            Icon(
-                                if (chat.isMuted) Icons.Rounded.NotificationsActive else Icons.AutoMirrored.Rounded.VolumeOff,
-                                contentDescription = null
+
+                        ChatLayoutMode.WHATSAPP -> {
+                            // Matches WhatsApp chat header: Video Call + Voice Call + More
+                            if (chat.chatType == ChatType.SAVED_MESSAGES) {
+                                IconButton(onClick = onSearchClick) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Search in chat"
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = onVideoCallClick) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Videocam,
+                                        contentDescription = "Video call"
+                                    )
+                                }
+                                IconButton(onClick = onVoiceCallClick) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = "Voice call"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            if (chat.chatType == ChatType.SECRET) {
+                                DropdownMenuItem(
+                                    text = { Text("Self-destruct timer") },
+                                    leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenSelfDestruct()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Encryption key") },
+                                    leadingIcon = { Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenEncryptionKey()
+                                    }
+                                )
+                            }
+                            if (layoutMode == ChatLayoutMode.TELEGRAM && chat.chatType != ChatType.SAVED_MESSAGES) {
+                                DropdownMenuItem(
+                                    text = { Text("Video call") },
+                                    leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onVideoCallClick()
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Search in chat") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSearchClick()
+                                }
                             )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onToggleMute()
+                            DropdownMenuItem(
+                                text = { Text(if (chat.isMuted) "Unmute notifications" else "Mute notifications") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (chat.isMuted) Icons.Rounded.NotificationsActive else Icons.AutoMirrored.Rounded.VolumeOff,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleMute()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Clear history") },
+                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onClearHistory()
+                                }
+                            )
                         }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Clear history") },
-                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onClearHistory()
-                        }
-                    )
+                    }
                 }
+            )
+            if (hairlineBorders) {
+                HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -968,57 +1303,64 @@ private fun InChatSearchTopBar(
     query: String,
     matchCount: Int,
     currentIndex: Int,
+    palette: ChatColorPalette,
     onQueryChange: (String) -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit
 ) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        navigationIcon = {
-            IconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close search")
-            }
-        },
-        title = {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Search messages...",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = palette.topBarBg,
+                navigationIconContentColor = palette.topBarContent,
+                actionIconContentColor = palette.topBarContent,
+                titleContentColor = palette.topBarContent
+            ),
+            navigationIcon = {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close search")
+                }
+            },
+            title = {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search messages...",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.mutedMeta
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = palette.topBarContent
+                        ),
+                        cursorBrush = SolidColor(palette.accent),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        actions = {
-            if (query.isNotBlank()) {
-                Text(
-                    text = if (matchCount == 0) "0/0" else "${currentIndex + 1}/$matchCount",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                IconButton(onClick = onPrev, enabled = matchCount > 0) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match")
-                }
-                IconButton(onClick = onNext, enabled = matchCount > 0) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match")
+            },
+            actions = {
+                if (query.isNotBlank()) {
+                    Text(
+                        text = if (matchCount == 0) "0/0" else "${currentIndex + 1}/$matchCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.mutedMeta
+                    )
+                    IconButton(onClick = onPrev, enabled = matchCount > 0) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match")
+                    }
+                    IconButton(onClick = onNext, enabled = matchCount > 0) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match")
+                    }
                 }
             }
-        }
-    )
+        )
+        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1026,41 +1368,48 @@ private fun InChatSearchTopBar(
 private fun MultiSelectTopBar(
     selectedCount: Int,
     allowForward: Boolean,
+    palette: ChatColorPalette,
     onClear: () -> Unit,
     onCopy: () -> Unit,
     onForward: () -> Unit,
     onDelete: () -> Unit
 ) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-        navigationIcon = {
-            IconButton(onClick = onClear) {
-                Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
-            }
-        },
-        title = {
-            Text(
-                text = "$selectedCount selected",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        actions = {
-            IconButton(onClick = onCopy) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy selected")
-            }
-            if (allowForward) {
-                IconButton(onClick = onForward) {
-                    Icon(Icons.AutoMirrored.Rounded.Forward, contentDescription = "Forward selected")
+    Column {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = palette.topBarBg,
+                navigationIconContentColor = palette.accent,
+                actionIconContentColor = palette.accent,
+                titleContentColor = palette.topBarContent
+            ),
+            navigationIcon = {
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
+                }
+            },
+            title = {
+                Text(
+                    text = "$selectedCount selected",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            actions = {
+                IconButton(onClick = onCopy) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy selected")
+                }
+                if (allowForward) {
+                    IconButton(onClick = onForward) {
+                        Icon(Icons.AutoMirrored.Rounded.Forward, contentDescription = "Forward selected")
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete selected")
                 }
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete selected")
-            }
-        }
-    )
+        )
+        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -1072,6 +1421,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 private fun PinnedMessageBanner(
     pinnedMessage: ChatMessage,
+    palette: ChatColorPalette,
     onClick: () -> Unit,
     onUnpin: () -> Unit
 ) {
@@ -1079,47 +1429,94 @@ private fun PinnedMessageBanner(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 1.dp
+        color = palette.topBarBg
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PushPin,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Pinned Message",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = pinnedMessage.previewSnippet(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = onUnpin,
-                modifier = Modifier.size(28.dp)
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Unpin",
-                    modifier = Modifier.size(16.dp)
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pinned Message",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = pinnedMessage.previewSnippet(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.mutedMeta,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onUnpin,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Unpin",
+                        tint = palette.mutedMeta,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+        }
+    }
+}
+
+@Composable
+private fun ScheduledMessagesBanner(
+    count: Int,
+    palette: ChatColorPalette,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        color = palette.topBarBg
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (count == 1) "1 scheduled message" else "$count scheduled messages",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.accent,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Manage",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.mutedMeta
                 )
             }
+            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
         }
     }
 }

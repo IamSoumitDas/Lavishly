@@ -113,11 +113,20 @@ fun SettingsRoute(
         SettingsSheetType.APPEARANCE -> {
             AppearanceSettingsSheet(
                 appearance = uiState.settings.appearance,
+                isDarkTheme = isDarkTheme,
                 onDismiss = viewModel::dismissSheet,
                 onThemeModeChange = viewModel::setThemeMode,
                 onDynamicColorChange = viewModel::setDynamicColor,
                 onFontSizeChange = viewModel::setMessageFontSize,
-                onCornerRadiusChange = viewModel::setBubbleCornerRadius
+                onCornerRadiusChange = viewModel::setBubbleCornerRadius,
+                onSelectChatColorConcept = viewModel::selectChatColorConcept,
+                onChatLayoutModeChange = viewModel::setChatLayoutMode,
+                onApplyThemeAppWideChange = viewModel::setApplyThemeAppWide,
+                onBubbleStyleChange = viewModel::setBubbleStyle,
+                onBubbleFillModeChange = viewModel::setBubbleFillMode,
+                onWallpaperPatternChange = viewModel::setWallpaperPattern,
+                onChatDensityChange = viewModel::setChatDensity,
+                onHairlineBordersChange = viewModel::setHairlineBorders
             )
         }
 
@@ -367,7 +376,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Palette,
                         iconTint = MaterialTheme.colorScheme.primary,
                         title = "Chat Appearance & Typography",
-                        subtitle = "${appearance.messageFontSizeSp}sp text • ${appearance.bubbleCornerRadiusDp}dp corners",
+                        subtitle = "${appearance.chatLayoutMode.label} UI • ${appearance.chatColorConcept.displayName} • ${appearance.bubbleStyle.label}",
                         onClick = onAppearanceClick
                     )
                     SettingsRowDivider()

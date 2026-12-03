@@ -408,6 +408,12 @@ class TdlibChatsRepository(
             }
         }
 
+        val peerUserId = when (val t = chat.type) {
+            is ChatTypePrivate -> t.userId
+            is ChatTypeSecret -> t.userId
+            else -> null
+        }
+
         val item = ChatItem(
             id = chat.id.toString(),
             title = displayTitle.ifBlank { "Chat" },
@@ -427,7 +433,8 @@ class TdlibChatsRepository(
             lastMessageFromMe = isFromMe,
             selfDestructSeconds = chat.messageAutoDeleteTime,
             encryptionKeyHex = secretKeyHex,
-            avatarPath = avatarPath
+            avatarPath = avatarPath,
+            peerUserId = peerUserId
         )
         return activePos.order to item
     }
@@ -565,7 +572,8 @@ class TdlibChatsRepository(
             isOnline = contact.isOnline,
             chatType = ChatType.PRIVATE,
             avatarColorHex = contact.avatarColorHex,
-            avatarPath = contact.avatarPath
+            avatarPath = contact.avatarPath,
+            peerUserId = uid
         )
         if (uid != null) {
             scope.launch {
@@ -597,7 +605,8 @@ class TdlibChatsRepository(
             chatType = ChatType.SECRET,
             avatarColorHex = contact.avatarColorHex,
             selfDestructSeconds = 15,
-            avatarPath = contact.avatarPath
+            avatarPath = contact.avatarPath,
+            peerUserId = uid
         )
         if (uid != null) {
             scope.launch {
