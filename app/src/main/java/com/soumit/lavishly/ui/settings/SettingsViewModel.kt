@@ -81,9 +81,14 @@ class SettingsViewModel(
         phoneNumber: String,
         avatarColorHex: Long,
         username: String = "",
-        bio: String = ""
+        bio: String = "",
+        avatarPath: String? = null
     ) {
-        repository.syncFromAuth(displayName, phoneNumber, avatarColorHex, username, bio)
+        repository.syncFromAuth(displayName, phoneNumber, avatarColorHex, username, bio, avatarPath)
+    }
+
+    fun syncAvatarPath(avatarPath: String?) {
+        repository.updateProfileAvatarPath(avatarPath)
     }
 
     fun openSheet(sheet: SettingsSheetType) {
@@ -160,6 +165,14 @@ class SettingsViewModel(
 
     fun setHairlineBorders(enabled: Boolean) {
         repository.updateHairlineBorders(enabled)
+    }
+
+    fun setUseTelegramWallpaper(enabled: Boolean) {
+        repository.updateUseTelegramWallpaper(enabled)
+    }
+
+    fun selectTelegramBackground(backgroundId: Long?) {
+        repository.selectTelegramBackground(backgroundId)
     }
 
     fun setPrivateNotifications(enabled: Boolean) {

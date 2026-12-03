@@ -50,6 +50,7 @@ sealed interface AuthStep {
         val phoneNumber: String,
         val avatarColorHex: Long = 0xFF006494,
         val username: String = "",
-        val bio: String = ""
+        val bio: String = "",
+        val avatarPath: String? = null
     ) : AuthStep
 }

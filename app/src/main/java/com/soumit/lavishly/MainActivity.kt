@@ -40,12 +40,14 @@ import com.soumit.lavishly.ui.calls.CallOverlayScreen
 import com.soumit.lavishly.ui.chat.ChatDetailRoute
 import com.soumit.lavishly.ui.chat.ChatDetailViewModel
 import com.soumit.lavishly.ui.chats.ChatsViewModel
+import com.soumit.lavishly.ui.chats.HomeTab
 import com.soumit.lavishly.ui.home.HomeRoute
 import com.soumit.lavishly.ui.lock.PasscodeLockScreen
 import com.soumit.lavishly.ui.lock.PasscodeMode
 import com.soumit.lavishly.ui.login.LoginRoute
 import com.soumit.lavishly.ui.login.LoginViewModel
 import com.soumit.lavishly.ui.settings.SettingsRoute
+import com.soumit.lavishly.ui.settings.SettingsSheetType
 import com.soumit.lavishly.ui.settings.SettingsViewModel
 import com.soumit.lavishly.ui.theme.LavishlyTheme
 import com.soumit.lavishly.ui.updater.AppUpdaterModalSheet
@@ -102,6 +104,19 @@ class MainActivity : FragmentActivity() {
             val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
             val updaterUiState by updaterViewModel.uiState.collectAsStateWithLifecycle()
             val activeCallState by appContainer.callController.activeCall.collectAsStateWithLifecycle()
+            val lightBackgrounds by appContainer.backgroundsRepository.lightBackgrounds.collectAsStateWithLifecycle()
+            val darkBackgrounds by appContainer.backgroundsRepository.darkBackgrounds.collectAsStateWithLifecycle()
+            val chatBackgrounds by appContainer.backgroundsRepository.chatBackgrounds.collectAsStateWithLifecycle()
+
+            LaunchedEffect(chatsUiState.myAvatarPath) {
+                settingsViewModel.syncAvatarPath(chatsUiState.myAvatarPath)
+            }
+
+            LaunchedEffect(activeChatId) {
+                activeChatId?.toLongOrNull()?.let { chatNumId ->
+                    appContainer.backgroundsRepository.refreshChatBackground(chatNumId)
+                }
+            }
 
             val enteredHomeSession = (loginUiState.authStep as? AuthStep.Authenticated)
                 ?.takeIf { hasEnteredHome }
@@ -157,6 +172,30 @@ class MainActivity : FragmentActivity() {
             val allKnownChats = chatsUiState.allChats
             val activeChat = remember(allKnownChats, activeChatId) {
                 allKnownChats.firstOrNull { it.id == activeChatId }
+            }
+            val availableTelegramBackgrounds = if (isDarkTheme) darkBackgrounds else lightBackgrounds
+            val activeTelegramBackground = remember(
+                appearance.useTelegramWallpaper,
+                appearance.selectedTelegramBackgroundId,
+                activeChat,
+                chatBackgrounds,
+                availableTelegramBackgrounds,
+                lightBackgrounds,
+                darkBackgrounds
+            ) {
+                if (!appearance.useTelegramWallpaper || activeChat == null) {
+                    null
+                } else {
+                    val chosenId = appearance.selectedTelegramBackgroundId
+                    if (chosenId != null) {
+                        availableTelegramBackgrounds.firstOrNull { it.id == chosenId }
+                            ?: (lightBackgrounds + darkBackgrounds).firstOrNull { it.id == chosenId }
+                    } else {
+                        chatBackgrounds[activeChat.id.toLongOrNull()]
+                            ?: availableTelegramBackgrounds.firstOrNull { it.isDefault }
+                            ?: availableTelegramBackgrounds.firstOrNull()
+                    }
+                }
             }
 
             val view = LocalView.current
@@ -216,7 +255,8 @@ class MainActivity : FragmentActivity() {
                                             phoneNumber = authenticated.phoneNumber,
                                             avatarColorHex = authenticated.avatarColorHex,
                                             username = authenticated.username,
-                                            bio = authenticated.bio
+                                            bio = authenticated.bio,
+                                            avatarPath = authenticated.avatarPath
                                         )
                                         hasEnteredHome = true
                                     }
@@ -256,11 +296,13 @@ class MainActivity : FragmentActivity() {
                                 ChatDetailRoute(
                                     chat = currentChat,
                                     allChats = allKnownChats,
+                                    contacts = chatsUiState.contacts,
                                     viewModel = chatDetailViewModel,
                                     messageFontSizeSp = appearance.messageFontSizeSp,
                                     bubbleCornerRadiusDp = appearance.bubbleCornerRadiusDp,
                                     appearance = appearance,
                                     isDarkTheme = isDarkTheme,
+                                    telegramBackground = activeTelegramBackground,
                                     onBack = { activeChatId = null },
                                     onToggleMuteChat = { chatId ->
                                         chatsViewModel.toggleMute(chatId)
@@ -295,9 +337,14 @@ class MainActivity : FragmentActivity() {
                                     userDisplayName = profile.displayName,
                                     userPhoneNumber = profile.phoneNumber,
                                     userAvatarColorHex = profile.avatarColorHex,
+                                    userAvatarPath = profile.avatarPath,
                                     isDarkTheme = isDarkTheme,
                                     onToggleDarkTheme = {
                                         settingsViewModel.toggleDarkThemeQuick(isDarkTheme)
+                                    },
+                                    onOpenAppearanceSettings = {
+                                        chatsViewModel.onTabSelected(HomeTab.SETTINGS)
+                                        settingsViewModel.openSheet(SettingsSheetType.APPEARANCE)
                                     },
                                     onOpenChat = { chat ->
                                         chatsViewModel.markChatRead(chat.id)
@@ -318,6 +365,7 @@ class MainActivity : FragmentActivity() {
                                             onOpenSavedMessages = onOpenSavedMessages,
                                             onShowMessage = onShowSnackbar,
                                             updaterUiState = updaterUiState,
+                                            telegramBackgrounds = availableTelegramBackgrounds,
                                             onCheckUpdatesClick = updaterViewModel::openUpdateSheet,
                                             onToggleAutoCheckUpdates = updaterViewModel::setAutoCheckOnLaunch,
                                             onSignOut = {

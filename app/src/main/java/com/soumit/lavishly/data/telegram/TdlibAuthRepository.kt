@@ -287,11 +287,15 @@ class TdlibAuthRepository(
                 } ?: lastSubmittedPhone
                 val username = me?.usernames?.editableUsername.orEmpty()
                 val bio = fullInfo?.bio?.text.orEmpty()
+                val avatarPath = me?.profilePhoto?.small?.let { small ->
+                    tdlibManager.requestFileDownload(small, priority = 24)
+                }
                 _authStep.value = AuthStep.Authenticated(
                     userDisplayName = fullName,
                     phoneNumber = phone,
                     username = username,
-                    bio = bio
+                    bio = bio,
+                    avatarPath = avatarPath
                 )
             }
 

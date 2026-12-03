@@ -9,9 +9,18 @@
     <cache-path
         name="video_notes"
         path="video_notes/" />
+    <cache-path
+        name="picked_docs"
+        path="picked_docs/" />
+    <cache-path
+        name="picked_media"
+        path="picked_media/" />
     <files-path
         name="internal_updates"
         path="updates/" />
+    <files-path
+        name="tdlib_files"
+        path="tdlib_files/" />
     <external-files-path
         name="external_updates"
         path="updates/" />

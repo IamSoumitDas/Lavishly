@@ -79,6 +79,10 @@ import com.soumit.lavishly.data.settings.PrivacyPreferences
 import com.soumit.lavishly.data.settings.StoragePreferences
 import com.soumit.lavishly.data.settings.ThemeMode
 import com.soumit.lavishly.data.settings.UserProfile
+import com.soumit.lavishly.data.telegram.TelegramBackgroundItem
+import com.soumit.lavishly.data.telegram.TelegramBackgroundKind
+import com.soumit.lavishly.ui.components.TelegramAvatar
+import com.soumit.lavishly.ui.components.TelegramBackgroundLayer
 import com.soumit.lavishly.ui.login.LoginUiState
 import com.soumit.lavishly.ui.theme.BubbleFillMode
 import com.soumit.lavishly.ui.theme.BubbleStyle
@@ -149,19 +153,13 @@ internal fun EditProfileSheetContent(
             modifier = Modifier.align(Alignment.Start)
         )
 
-        Surface(
-            modifier = Modifier.size(84.dp),
-            shape = CircleShape,
-            color = Color(selectedColor)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = previewInitials,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = Color.White
-                )
-            }
-        }
+        TelegramAvatar(
+            title = displayName.ifBlank { "Profile" },
+            initials = previewInitials,
+            avatarColorHex = selectedColor,
+            avatarPath = profile.avatarPath,
+            size = 84.dp
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LoginUiState.AVATAR_PALETTE.forEach { hex ->
@@ -245,6 +243,7 @@ fun AppearanceSettingsSheet(
     onFontSizeChange: (Int) -> Unit,
     onCornerRadiusChange: (Int) -> Unit,
     isDarkTheme: Boolean = isSystemInDarkTheme(),
+    telegramBackgrounds: List<TelegramBackgroundItem> = emptyList(),
     onSelectChatColorConcept: (ChatColorConcept, Boolean) -> Unit = { _, _ -> },
     onChatLayoutModeChange: (ChatLayoutMode) -> Unit = {},
     onApplyThemeAppWideChange: (Boolean) -> Unit = {},
@@ -252,7 +251,9 @@ fun AppearanceSettingsSheet(
     onBubbleFillModeChange: (BubbleFillMode) -> Unit = {},
     onWallpaperPatternChange: (WallpaperPattern) -> Unit = {},
     onChatDensityChange: (ChatDensity) -> Unit = {},
-    onHairlineBordersChange: (Boolean) -> Unit = {}
+    onHairlineBordersChange: (Boolean) -> Unit = {},
+    onUseTelegramWallpaperChange: (Boolean) -> Unit = {},
+    onSelectTelegramBackground: (Long?) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -264,6 +265,7 @@ fun AppearanceSettingsSheet(
         AppearanceSettingsSheetContent(
             appearance = appearance,
             isDarkTheme = isDarkTheme,
+            telegramBackgrounds = telegramBackgrounds,
             onThemeModeChange = onThemeModeChange,
             onDynamicColorChange = onDynamicColorChange,
             onFontSizeChange = onFontSizeChange,
@@ -275,7 +277,9 @@ fun AppearanceSettingsSheet(
             onBubbleFillModeChange = onBubbleFillModeChange,
             onWallpaperPatternChange = onWallpaperPatternChange,
             onChatDensityChange = onChatDensityChange,
-            onHairlineBordersChange = onHairlineBordersChange
+            onHairlineBordersChange = onHairlineBordersChange,
+            onUseTelegramWallpaperChange = onUseTelegramWallpaperChange,
+            onSelectTelegramBackground = onSelectTelegramBackground
         )
     }
 }
@@ -288,6 +292,7 @@ internal fun AppearanceSettingsSheetContent(
     onFontSizeChange: (Int) -> Unit,
     onCornerRadiusChange: (Int) -> Unit,
     isDarkTheme: Boolean = isSystemInDarkTheme(),
+    telegramBackgrounds: List<TelegramBackgroundItem> = emptyList(),
     onSelectChatColorConcept: (ChatColorConcept, Boolean) -> Unit = { _, _ -> },
     onChatLayoutModeChange: (ChatLayoutMode) -> Unit = {},
     onApplyThemeAppWideChange: (Boolean) -> Unit = {},
@@ -295,12 +300,28 @@ internal fun AppearanceSettingsSheetContent(
     onBubbleFillModeChange: (BubbleFillMode) -> Unit = {},
     onWallpaperPatternChange: (WallpaperPattern) -> Unit = {},
     onChatDensityChange: (ChatDensity) -> Unit = {},
-    onHairlineBordersChange: (Boolean) -> Unit = {}
+    onHairlineBordersChange: (Boolean) -> Unit = {},
+    onUseTelegramWallpaperChange: (Boolean) -> Unit = {},
+    onSelectTelegramBackground: (Long?) -> Unit = {}
 ) {
     val activePalette = appearance.chatColorConcept.palette(
         dark = isDarkTheme,
         materialColorScheme = MaterialTheme.colorScheme
     )
+    val activeTelegramBg = remember(
+        appearance.useTelegramWallpaper,
+        appearance.selectedTelegramBackgroundId,
+        telegramBackgrounds
+    ) {
+        if (!appearance.useTelegramWallpaper) null
+        else if (appearance.selectedTelegramBackgroundId != null) {
+            telegramBackgrounds.firstOrNull { it.id == appearance.selectedTelegramBackgroundId }
+                ?: telegramBackgrounds.firstOrNull { it.isDefault }
+                ?: telegramBackgrounds.firstOrNull()
+        } else {
+            telegramBackgrounds.firstOrNull { it.isDefault } ?: telegramBackgrounds.firstOrNull()
+        }
+    }
     var keepStyleOnColorSwitch by remember { mutableStateOf(false) }
 
     val classicThemes = remember {
@@ -349,6 +370,8 @@ internal fun AppearanceSettingsSheetContent(
         LiveChatThemeMiniPreview(
             appearance = appearance,
             palette = activePalette,
+            isDarkTheme = isDarkTheme,
+            telegramBackground = activeTelegramBg,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
 
@@ -389,10 +412,27 @@ internal fun AppearanceSettingsSheetContent(
 
             SwitchSettingRow(
                 title = "Apply theme across entire app",
-                subtitle = "Colors Chats list, Settings & Lock screen (bubbles & wallpaper stay in Chat)",
+                subtitle = "Colors Home, Chats list, Settings & Lock screen",
                 checked = appearance.applyThemeAppWide,
                 onCheckedChange = onApplyThemeAppWideChange
             )
+
+            SwitchSettingRow(
+                title = "Use Telegram account wallpaper",
+                subtitle = "Display synced Telegram cloud wallpapers behind chats",
+                checked = appearance.useTelegramWallpaper,
+                onCheckedChange = onUseTelegramWallpaperChange
+            )
+
+            if (appearance.useTelegramWallpaper && telegramBackgrounds.isNotEmpty()) {
+                TelegramBackgroundPickerRow(
+                    backgrounds = telegramBackgrounds,
+                    selectedBackgroundId = appearance.selectedTelegramBackgroundId,
+                    isDarkTheme = isDarkTheme,
+                    fallbackColor = activePalette.canvasBg,
+                    onSelect = onSelectTelegramBackground
+                )
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
@@ -572,6 +612,8 @@ internal fun AppearanceSettingsSheetContent(
 private fun LiveChatThemeMiniPreview(
     appearance: AppearancePreferences,
     palette: ChatColorPalette,
+    isDarkTheme: Boolean,
+    telegramBackground: TelegramBackgroundItem? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -698,10 +740,24 @@ private fun LiveChatThemeMiniPreview(
                     .fillMaxWidth()
                     .height(if (isThought) 128.dp else 118.dp)
             ) {
-                ChatWallpaperCanvas(
-                    pattern = appearance.wallpaperPattern,
-                    tint = palette.patternTint
-                )
+                if (appearance.useTelegramWallpaper && telegramBackground != null) {
+                    TelegramBackgroundLayer(
+                        background = telegramBackground,
+                        isDarkTheme = isDarkTheme,
+                        fallbackColor = palette.canvasBg
+                    )
+                    if (telegramBackground.kind is TelegramBackgroundKind.Fill) {
+                        ChatWallpaperCanvas(
+                            pattern = appearance.wallpaperPattern,
+                            tint = palette.patternTint
+                        )
+                    }
+                } else {
+                    ChatWallpaperCanvas(
+                        pattern = appearance.wallpaperPattern,
+                        tint = palette.patternTint
+                    )
+                }
 
                 Column(
                     modifier = Modifier
@@ -934,11 +990,11 @@ private fun ThemeColorGroupRow(
     val materialScheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(end = 4.dp)
-        ) {
-            items(concepts, key = { it.name }) { concept ->
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(end = 4.dp)
+    ) {
+        items(concepts, key = { it.name }) { concept ->
                 val p = concept.palette(dark = isDarkTheme, materialColorScheme = materialScheme)
                 val selected = concept == selectedConcept
                 val previewOutColor = if (concept.defaultConfig.bubbleFill == BubbleFillMode.BOLD_ACCENT) {
@@ -1036,6 +1092,109 @@ private fun ThemeColorGroupRow(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelegramBackgroundPickerRow(
+    backgrounds: List<TelegramBackgroundItem>,
+    selectedBackgroundId: Long?,
+    isDarkTheme: Boolean,
+    fallbackColor: Color,
+    onSelect: (Long?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Telegram Account Wallpapers", style = MaterialTheme.typography.titleSmall)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(end = 4.dp)
+        ) {
+            item(key = "chat_default") {
+                val isSelected = selectedBackgroundId == null
+                Surface(
+                    modifier = Modifier
+                        .width(74.dp)
+                        .height(96.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelect(null) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = if (isSelected) {
+                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Chat\nDefault",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(backgrounds, key = { it.id }) { bg ->
+                val isSelected = selectedBackgroundId == bg.id
+                Surface(
+                    modifier = Modifier
+                        .width(74.dp)
+                        .height(96.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelect(bg.id) },
+                    shape = RoundedCornerShape(16.dp),
+                    border = if (isSelected) {
+                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    }
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        TelegramBackgroundLayer(
+                            background = bg,
+                            isDarkTheme = isDarkTheme,
+                            fallbackColor = fallbackColor
+                        )
+                        if (isSelected) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(5.dp)
+                                    .size(18.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

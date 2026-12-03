@@ -2,14 +2,18 @@ package com.soumit.lavishly.ui.media
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,12 +38,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Photo
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -68,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
 import com.soumit.lavishly.data.chat.ChatMessage
 import com.soumit.lavishly.data.chat.MessageContent
@@ -78,8 +87,14 @@ import java.io.File
 
 data class MediaGalleryItem(
     val message: ChatMessage,
-    val photo: MessageContent.Photo
-)
+    val photo: MessageContent.Photo? = null,
+    val video: MessageContent.Video? = null
+) {
+    val caption: String
+        get() = photo?.caption ?: video?.caption.orEmpty()
+    val title: String
+        get() = photo?.title ?: video?.title ?: "Media"
+}
 
 @Composable
 fun MediaViewerScreen(
@@ -125,10 +140,21 @@ fun MediaViewerScreen(
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val item = items[page]
-                ZoomablePhotoCanvas(
-                    photo = item.photo,
-                    onTap = { showChrome = !showChrome }
-                )
+                when {
+                    item.photo != null -> {
+                        ZoomablePhotoCanvas(
+                            photo = item.photo,
+                            onTap = { showChrome = !showChrome }
+                        )
+                    }
+                    item.video != null -> {
+                        VideoPlayerCanvas(
+                            video = item.video,
+                            isCurrentPage = page == pagerState.currentPage,
+                            onTap = { showChrome = !showChrome }
+                        )
+                    }
+                }
             }
 
             // Top Chrome
@@ -180,7 +206,7 @@ fun MediaViewerScreen(
                         Row {
                             IconButton(onClick = {
                                 scope.launch {
-                                    val resultMessage = savePhotoToGallery(context, activeItem.photo)
+                                    val resultMessage = saveMediaToGallery(context, activeItem)
                                     snackbarHostState.showSnackbar(resultMessage)
                                 }
                             }) {
@@ -193,7 +219,7 @@ fun MediaViewerScreen(
                             IconButton(onClick = { onForwardMessage(activeItem.message) }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Forward,
-                                    contentDescription = "Forward photo",
+                                    contentDescription = "Forward media",
                                     tint = Color.White
                                 )
                             }
@@ -220,9 +246,9 @@ fun MediaViewerScreen(
                             .padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (activeItem.photo.caption.isNotBlank()) {
+                        if (activeItem.caption.isNotBlank()) {
                             Text(
-                                text = activeItem.photo.caption,
+                                text = activeItem.caption,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = Color.White,
                                 modifier = Modifier.padding(horizontal = 18.dp)
@@ -236,8 +262,9 @@ fun MediaViewerScreen(
                             ) {
                                 itemsIndexed(items) { idx, galleryItem ->
                                     val selected = idx == pagerState.currentPage
-                                    val thumbFile = remember(galleryItem.photo.localPath) {
-                                        galleryItem.photo.localPath
+                                    val thumbPath = galleryItem.photo?.localPath ?: galleryItem.video?.thumbnailPath
+                                    val thumbFile = remember(thumbPath) {
+                                        thumbPath
                                             ?.takeIf { it.isNotBlank() }
                                             ?.let(::File)
                                             ?.takeIf { it.exists() }
@@ -256,33 +283,65 @@ fun MediaViewerScreen(
                                             null
                                         }
                                     ) {
-                                        if (thumbFile != null) {
-                                            AsyncImage(
-                                                model = thumbFile,
-                                                contentDescription = galleryItem.photo.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.linearGradient(
-                                                            colors = listOf(
-                                                                Color(galleryItem.photo.gradientStartHex),
-                                                                Color(galleryItem.photo.gradientEndHex)
-                                                            )
-                                                        )
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Photo,
-                                                    contentDescription = null,
-                                                    tint = Color.White.copy(alpha = 0.85f),
-                                                    modifier = Modifier.size(18.dp)
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (thumbFile != null) {
+                                                AsyncImage(
+                                                    model = thumbFile,
+                                                    contentDescription = galleryItem.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
+                                            } else if (galleryItem.photo != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                colors = listOf(
+                                                                    Color(galleryItem.photo.gradientStartHex),
+                                                                    Color(galleryItem.photo.gradientEndHex)
+                                                                )
+                                                            )
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Photo,
+                                                        contentDescription = null,
+                                                        tint = Color.White.copy(alpha = 0.85f),
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(Color(0xFF1D2733)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Videocam,
+                                                        contentDescription = null,
+                                                        tint = Color.White.copy(alpha = 0.85f),
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (galleryItem.video != null) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = Color.Black.copy(alpha = 0.55f),
+                                                    modifier = Modifier.size(20.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.PlayArrow,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -417,32 +476,163 @@ private fun ZoomablePhotoCanvas(
     }
 }
 
-private suspend fun savePhotoToGallery(
-    context: Context,
-    photo: MessageContent.Photo
-): String = withContext(Dispatchers.IO) {
-    val sourceFile = photo.localPath?.takeIf { it.isNotBlank() }?.let(::File)
-    if (sourceFile == null || !sourceFile.exists()) {
-        return@withContext "Photo is still downloading or unavailable locally"
+@Composable
+private fun VideoPlayerCanvas(
+    video: MessageContent.Video,
+    isCurrentPage: Boolean,
+    onTap: () -> Unit
+) {
+    var isPlaying by remember(video.localPath, isCurrentPage) { mutableStateOf(false) }
+    val videoFile = remember(video.localPath) {
+        video.localPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
     }
-    runCatching {
-        val ext = sourceFile.extension.lowercase().ifBlank { "jpg" }
-        val mimeType = when (ext) {
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            else -> "image/jpeg"
+    val thumbFile = remember(video.thumbnailPath) {
+        video.thumbnailPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+    }
+    val miniBitmap = remember(video.minithumbnailBytes) {
+        video.minithumbnailBytes?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
         }
-        val fileName = "Lavishly_${System.currentTimeMillis()}.$ext"
-        val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Lavishly")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(onClick = onTap),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isPlaying && isCurrentPage && videoFile != null) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val controller = MediaController(ctx)
+                        controller.setAnchorView(this)
+                        setMediaController(controller)
+                        setVideoPath(videoFile.absolutePath)
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = false
+                            start()
+                        }
+                        setOnCompletionListener { isPlaying = false }
+                        setOnErrorListener { _, _, _ ->
+                            isPlaying = false
+                            true
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+            )
+        } else {
+            if (miniBitmap != null) {
+                Image(
+                    bitmap = miniBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (thumbFile != null) {
+                AsyncImage(
+                    model = thumbFile,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .size(70.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = videoFile != null) { isPlaying = true },
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.6f),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f))
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play video",
+                            tint = Color.White,
+                            modifier = Modifier.size(38.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = if (videoFile != null) {
+                        "Tap play • ${ChatMessage.formatDuration(video.durationSeconds)}"
+                    } else {
+                        "Video is still downloading..."
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
             }
         }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+    }
+}
+
+private suspend fun saveMediaToGallery(
+    context: Context,
+    item: MediaGalleryItem
+): String = withContext(Dispatchers.IO) {
+    val isVideo = item.video != null
+    val path = item.photo?.localPath ?: item.video?.localPath
+    val sourceFile = path?.takeIf { it.isNotBlank() }?.let(::File)
+    if (sourceFile == null || !sourceFile.exists()) {
+        return@withContext if (isVideo) {
+            "Video is still downloading or unavailable locally"
+        } else {
+            "Photo is still downloading or unavailable locally"
+        }
+    }
+    runCatching {
+        val ext = sourceFile.extension.lowercase().ifBlank { if (isVideo) "mp4" else "jpg" }
+        val mimeType = if (isVideo) {
+            when (ext) {
+                "webm" -> "video/webm"
+                "mov" -> "video/quicktime"
+                else -> "video/mp4"
+            }
+        } else {
+            when (ext) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }
+        }
+        val prefix = if (isVideo) "Lavishly_VID" else "Lavishly"
+        val fileName = "${prefix}_${System.currentTimeMillis()}.$ext"
+        val resolver = context.contentResolver
+        val collectionUri = if (isVideo) {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val values = ContentValues().apply {
+            if (isVideo) {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.MIME_TYPE, mimeType)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Lavishly")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+            } else {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Lavishly")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+        }
+        val uri = resolver.insert(collectionUri, values)
             ?: return@withContext "Could not create gallery entry"
 
         resolver.openOutputStream(uri)?.use { out ->
@@ -451,11 +641,14 @@ private suspend fun savePhotoToGallery(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            values.put(
+                if (isVideo) MediaStore.Video.Media.IS_PENDING else MediaStore.Images.Media.IS_PENDING,
+                0
+            )
             resolver.update(uri, values, null, null)
         }
-        "Saved to Pictures/Lavishly"
+        if (isVideo) "Saved to Movies/Lavishly" else "Saved to Pictures/Lavishly"
     }.getOrElse { err ->
-        err.localizedMessage ?: "Failed to save photo"
+        err.localizedMessage ?: "Failed to save media"
     }
 }

@@ -1,11 +1,16 @@
 package com.soumit.lavishly.data.chats
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 interface ChatsRepository {
     val chats: StateFlow<List<ChatItem>>
     val stories: StateFlow<List<StoryItem>>
     val contacts: StateFlow<List<ContactItem>>
+    val chatFolders: StateFlow<List<TelegramChatFolder>>
+        get() = MutableStateFlow(emptyList())
+    val myProfileAvatarPath: StateFlow<String?>
+        get() = MutableStateFlow(null)
 
     fun togglePin(chatId: String)
     fun toggleMute(chatId: String)

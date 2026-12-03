@@ -24,6 +24,13 @@ enum class ChatFolder(val label: String) {
     BOTS("Bots")
 }
 
+data class TelegramChatFolder(
+    val id: Int,
+    val title: String,
+    val chatIds: Set<Long> = emptySet(),
+    val unreadCount: Int = 0
+)
+
 data class ChatItem(
     val id: String,
     val title: String,
@@ -37,6 +44,7 @@ data class ChatItem(
     val isOnline: Boolean = false,
     val isTyping: Boolean = false,
     val isVerified: Boolean = false,
+    val isPremium: Boolean = false,
     val deliveryStatus: MessageDeliveryStatus = MessageDeliveryStatus.NONE,
     val chatType: ChatType = ChatType.PRIVATE,
     val avatarColorHex: Long = 0xFF006494L,
@@ -44,7 +52,13 @@ data class ChatItem(
     val selfDestructSeconds: Int = 0,
     val encryptionKeyHex: String? = null,
     val avatarPath: String? = null,
-    val peerUserId: Long? = null
+    val peerUserId: Long? = null,
+    val statusLabel: String = "",
+    val draftText: String? = null,
+    val unreadMentionCount: Int = 0,
+    val unreadReactionCount: Int = 0,
+    val memberCount: Int = 0,
+    val canSendMessages: Boolean = true
 ) {
     val initials: String
         get() = title
@@ -65,7 +79,10 @@ data class StoryItem(
     val timestampLabel: String,
     val caption: String,
     val gradientStartHex: Long,
-    val gradientEndHex: Long
+    val gradientEndHex: Long,
+    val chatId: Long? = null,
+    val avatarPath: String? = null,
+    val mediaPath: String? = null
 )
 
 data class ContactItem(

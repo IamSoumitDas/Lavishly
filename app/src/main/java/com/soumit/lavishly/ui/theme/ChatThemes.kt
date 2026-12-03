@@ -1005,15 +1005,15 @@ fun bubbleShapeFor(
     BubbleStyle.WHATSAPP_TOP_TAIL -> if (isFromMe) {
         RoundedCornerShape(
             topStart = 12.dp,
-            topEnd = if (isFirstInGroup) 3.dp else 12.dp,
+            topEnd = if (isFirstInGroup) 3.dp else 7.dp,
             bottomStart = 12.dp,
-            bottomEnd = 12.dp
+            bottomEnd = if (isLastInGroup) 12.dp else 7.dp
         )
     } else {
         RoundedCornerShape(
-            topStart = if (isFirstInGroup) 3.dp else 12.dp,
+            topStart = if (isFirstInGroup) 3.dp else 7.dp,
             topEnd = 12.dp,
-            bottomStart = 12.dp,
+            bottomStart = if (isLastInGroup) 12.dp else 7.dp,
             bottomEnd = 12.dp
         )
     }
@@ -1021,15 +1021,15 @@ fun bubbleShapeFor(
     BubbleStyle.TELEGRAM_BOTTOM_TAIL -> if (isFromMe) {
         RoundedCornerShape(
             topStart = 16.dp,
-            topEnd = 16.dp,
+            topEnd = if (isFirstInGroup) 16.dp else 6.dp,
             bottomStart = 16.dp,
-            bottomEnd = if (isLastInGroup) 4.dp else 16.dp
+            bottomEnd = if (isLastInGroup) 4.dp else 6.dp
         )
     } else {
         RoundedCornerShape(
-            topStart = 16.dp,
+            topStart = if (isFirstInGroup) 16.dp else 6.dp,
             topEnd = 16.dp,
-            bottomStart = if (isLastInGroup) 4.dp else 16.dp,
+            bottomStart = if (isLastInGroup) 4.dp else 6.dp,
             bottomEnd = 16.dp
         )
     }

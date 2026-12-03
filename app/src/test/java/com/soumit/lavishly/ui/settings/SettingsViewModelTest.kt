@@ -134,6 +134,17 @@ class SettingsViewModelTest {
         assertEquals(ChatDensity.COMPACT, appearance.chatDensity)
         assertFalse(appearance.hairlineBorders)
 
+        // Telegram wallpaper selection & avatar path sync
+        vm.syncAvatarPath("/tmp/my_avatar.jpg")
+        assertEquals("/tmp/my_avatar.jpg", vm.uiState.value.settings.profile.avatarPath)
+
+        vm.selectTelegramBackground(42L)
+        assertTrue(vm.uiState.value.settings.appearance.useTelegramWallpaper)
+        assertEquals(42L, vm.uiState.value.settings.appearance.selectedTelegramBackgroundId)
+
+        vm.setUseTelegramWallpaper(false)
+        assertFalse(vm.uiState.value.settings.appearance.useTelegramWallpaper)
+
         collectJob.cancel()
     }
 
@@ -149,7 +160,8 @@ class SettingsViewModelTest {
             phoneNumber: String,
             avatarColorHex: Long,
             username: String,
-            bio: String
+            bio: String,
+            avatarPath: String?
         ) {
             _settings.update {
                 it.copy(
@@ -158,9 +170,16 @@ class SettingsViewModelTest {
                         phoneNumber = phoneNumber,
                         avatarColorHex = avatarColorHex,
                         username = username,
-                        bio = bio
+                        bio = bio,
+                        avatarPath = avatarPath ?: it.profile.avatarPath
                     )
                 )
+            }
+        }
+
+        override fun updateProfileAvatarPath(avatarPath: String?) {
+            _settings.update {
+                it.copy(profile = it.profile.copy(avatarPath = avatarPath))
             }
         }
 
@@ -227,6 +246,19 @@ class SettingsViewModelTest {
         }
         override fun updateHairlineBorders(enabled: Boolean) {
             _settings.update { it.copy(appearance = it.appearance.copy(hairlineBorders = enabled)) }
+        }
+        override fun updateUseTelegramWallpaper(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(useTelegramWallpaper = enabled)) }
+        }
+        override fun selectTelegramBackground(backgroundId: Long?) {
+            _settings.update {
+                it.copy(
+                    appearance = it.appearance.copy(
+                        selectedTelegramBackgroundId = backgroundId,
+                        useTelegramWallpaper = true
+                    )
+                )
+            }
         }
         override fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences) {}
         override fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences) {

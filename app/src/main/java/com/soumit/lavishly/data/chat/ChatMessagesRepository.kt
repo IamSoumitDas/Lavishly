@@ -9,6 +9,14 @@ interface ChatMessagesRepository {
 
     fun observeScheduledMessages(chat: ChatItem): Flow<List<ChatMessage>> = flowOf(emptyList())
 
+    fun observePartnerActivity(chatId: String): Flow<String?> = flowOf(null)
+
+    fun observeStickerPacks(): Flow<List<StickerPack>> = flowOf(emptyList())
+
+    fun observeSavedGifs(): Flow<List<GifItem>> = flowOf(emptyList())
+
+    fun loadStickersAndGifs() {}
+
     fun loadOlderMessages(chatId: String) {}
 
     fun sendTextMessage(
@@ -32,6 +40,26 @@ interface ChatMessagesRepository {
         sendWhenOnline: Boolean = false
     ): ChatMessage
 
+    fun sendStickerMessage(
+        chatId: String,
+        sticker: StickerItem,
+        replyTo: ReplyPreview? = null,
+        selfDestructSeconds: Int = 0
+    ): ChatMessage? = null
+
+    fun sendGifMessage(
+        chatId: String,
+        gif: GifItem,
+        replyTo: ReplyPreview? = null,
+        selfDestructSeconds: Int = 0
+    ): ChatMessage? = null
+
+    fun sendChatAction(chatId: String, actionType: ChatOutgoingAction) {}
+
+    fun saveDraft(chatId: String, draftText: String) {}
+
+    fun downloadMessageMedia(chatId: String, messageId: String) {}
+
     fun forwardMessage(
         targetChatId: String,
         sourceChatId: String,
@@ -47,6 +75,9 @@ interface ChatMessagesRepository {
 
     fun editMessage(chatId: String, messageId: String, newText: String)
     fun deleteMessages(chatId: String, messageIds: Set<String>)
+    fun deleteMessages(chatId: String, messageIds: Set<String>, revokeForAll: Boolean) {
+        deleteMessages(chatId, messageIds)
+    }
     fun sendScheduledMessageNow(chatId: String, messageId: String) {}
     fun deleteScheduledMessages(chatId: String, messageIds: Set<String>) {}
     fun toggleReaction(chatId: String, messageId: String, emoji: String)

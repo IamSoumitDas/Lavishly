@@ -7,6 +7,7 @@ import com.soumit.lavishly.data.chats.ChatsRepository
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
 import com.soumit.lavishly.data.chats.StoryItem
+import com.soumit.lavishly.data.chats.TelegramChatFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +80,24 @@ class ChatsViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun telegramFoldersAndMyAvatar_filterVisibleChatsAndExposeAvatar() = runTest {
+        val repo = FakeChatsRepository()
+        val vm = ChatsViewModel(repo)
+        val collectJob = launch(testDispatcher) { vm.uiState.collect {} }
+
+        assertEquals("/tmp/me.jpg", vm.uiState.value.myAvatarPath)
+        assertEquals(1, vm.uiState.value.telegramFolders.size)
+
+        vm.onTelegramFolderSelected(10)
+        assertEquals(listOf("1", "3"), vm.uiState.value.visibleChats.map { it.id })
+
+        vm.onTelegramFolderSelected(null)
+        assertEquals(listOf("2", "1", "3"), vm.uiState.value.visibleChats.map { it.id })
+
+        collectJob.cancel()
+    }
+
     private class FakeChatsRepository : ChatsRepository {
         override val chats: MutableStateFlow<List<ChatItem>> = MutableStateFlow(
             listOf(
@@ -146,6 +165,19 @@ class ChatsViewModelTest {
         )
 
         override val contacts: StateFlow<List<ContactItem>> = MutableStateFlow(emptyList())
+
+        override val chatFolders: StateFlow<List<TelegramChatFolder>> = MutableStateFlow(
+            listOf(
+                TelegramChatFolder(
+                    id = 10,
+                    title = "Work",
+                    chatIds = setOf(1L, 3L),
+                    unreadCount = 2
+                )
+            )
+        )
+
+        override val myProfileAvatarPath: StateFlow<String?> = MutableStateFlow("/tmp/me.jpg")
 
         override fun togglePin(chatId: String) {
             chats.update { list -> list.map { if (it.id == chatId) it.copy(isPinned = !it.isPinned) else it } }

@@ -4,9 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.soumit.lavishly.data.chat.ChatMessage
 import com.soumit.lavishly.data.chat.ChatMessagesRepository
+import com.soumit.lavishly.data.chat.ChatOutgoingAction
+import com.soumit.lavishly.data.chat.GifItem
 import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chat.PollOption
 import com.soumit.lavishly.data.chat.ReplyPreview
+import com.soumit.lavishly.data.chat.StickerItem
+import com.soumit.lavishly.data.chat.StickerPack
 import com.soumit.lavishly.data.chat.VoiceAudioManager
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
@@ -29,11 +33,22 @@ import kotlinx.coroutines.launch
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 
+data class PendingMediaDraft(
+    val localPath: String,
+    val title: String,
+    val isVideo: Boolean,
+    val durationSeconds: Int = 0
+)
+
 data class ChatDetailUiState(
     val chat: ChatItem? = null,
     val messages: List<ChatMessage> = emptyList(),
     val scheduledMessages: List<ChatMessage> = emptyList(),
     val pinnedMessage: ChatMessage? = null,
+    val stickerPacks: List<StickerPack> = emptyList(),
+    val savedGifs: List<GifItem> = emptyList(),
+    val pendingMediaDraft: PendingMediaDraft? = null,
+    val pendingDeleteMessageIds: Set<String>? = null,
     val draftText: String = "",
     val replyingTo: ChatMessage? = null,
     val editingMessage: ChatMessage? = null,
@@ -57,6 +72,7 @@ data class ChatDetailUiState(
     val playingVideoNoteMessageId: String? = null,
     val contextMenuMessage: ChatMessage? = null,
     val forwardingMessage: ChatMessage? = null,
+    val partnerActivityLabel: String? = null,
     val isPartnerTyping: Boolean = false,
     val highlightedMessageId: String? = null,
     val viewingMediaMessageId: String? = null,
@@ -65,7 +81,9 @@ data class ChatDetailUiState(
     val isSelfDestructPickerOpen: Boolean = false,
     val isEncryptionKeySheetOpen: Boolean = false,
     val screenshotAlertBanner: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val unreadCount: Int = 0,
+    val unreadDividerBeforeMessageId: String? = null
 ) {
     val isMultiSelectMode: Boolean get() = selectedMessageIds.isNotEmpty()
     val focusedSearchMessageId: String?
@@ -74,6 +92,8 @@ data class ChatDetailUiState(
 
 private data class ChatDetailInteraction(
     val draftText: String = "",
+    val pendingMediaDraft: PendingMediaDraft? = null,
+    val pendingDeleteMessageIds: Set<String>? = null,
     val replyingToId: String? = null,
     val editingMessageId: String? = null,
     val selectedMessageIds: Set<String> = emptySet(),
@@ -102,7 +122,17 @@ private data class ChatDetailInteraction(
     val isSelfDestructPickerOpen: Boolean = false,
     val isEncryptionKeySheetOpen: Boolean = false,
     val screenshotAlertBanner: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val unreadCount: Int = 0,
+    val unreadDividerBeforeMessageId: String? = null
+)
+
+private data class ChatFeedSnapshot(
+    val chat: ChatItem?,
+    val messages: List<ChatMessage>,
+    val scheduledMessages: List<ChatMessage>,
+    val partnerActivity: String?,
+    val now: Long
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -120,6 +150,10 @@ class ChatDetailViewModel(
     private var voicePlaybackJob: Job? = null
     private var highlightJob: Job? = null
     private var selfDestructMonitorJob: Job? = null
+    private var draftSaveJob: Job? = null
+    private var incomingReadJob: Job? = null
+    private var lastTypingActionSentMs: Long = 0L
+    private var lastObservedIncomingId: String? = null
 
     private var onChatSummaryChanged: ((String, String, String, Boolean, MessageDeliveryStatus) -> Unit)? = null
     private var onTimerChanged: ((String, Int) -> Unit)? = null
@@ -132,13 +166,31 @@ class ChatDetailViewModel(
         .filterNotNull()
         .flatMapLatest { chat -> messagesRepository.observeScheduledMessages(chat) }
 
-    val uiState: StateFlow<ChatDetailUiState> = combine(
+    private val activePartnerActivityFlow = activeChatFlow
+        .filterNotNull()
+        .flatMapLatest { chat -> messagesRepository.observePartnerActivity(chat.id) }
+
+    private val messagesAndTimeFlow = combine(
         activeChatFlow,
         activeMessagesFlow,
         activeScheduledFlow,
-        interaction,
+        activePartnerActivityFlow,
         clockMillisFlow
-    ) { chat, messages, scheduledMessages, ui, now ->
+    ) { chat, messages, scheduledMessages, partnerActivity, now ->
+        ChatFeedSnapshot(chat, messages, scheduledMessages, partnerActivity, now)
+    }
+
+    val uiState: StateFlow<ChatDetailUiState> = combine(
+        messagesAndTimeFlow,
+        interaction,
+        messagesRepository.observeStickerPacks(),
+        messagesRepository.observeSavedGifs()
+    ) { feed, ui, stickerPacks, savedGifs ->
+        val chat = feed.chat
+        val messages = feed.messages
+        val scheduledMessages = feed.scheduledMessages
+        val partnerActivity = feed.partnerActivity
+        val now = feed.now
         val query = ui.searchQuery.trim().lowercase()
         val matches = if (ui.isSearchOpen && query.isNotEmpty()) {
             messages.filter { it.previewSnippet().lowercase().contains(query) }.map { it.id }
@@ -152,6 +204,10 @@ class ChatDetailViewModel(
             messages = messages,
             scheduledMessages = scheduledMessages,
             pinnedMessage = messages.lastOrNull { it.isPinned },
+            stickerPacks = stickerPacks,
+            savedGifs = savedGifs,
+            pendingMediaDraft = ui.pendingMediaDraft,
+            pendingDeleteMessageIds = ui.pendingDeleteMessageIds,
             draftText = ui.draftText,
             replyingTo = messages.firstOrNull { it.id == ui.replyingToId },
             editingMessage = messages.firstOrNull { it.id == ui.editingMessageId },
@@ -175,7 +231,8 @@ class ChatDetailViewModel(
             playingVideoNoteMessageId = ui.playingVideoNoteMessageId,
             contextMenuMessage = messages.firstOrNull { it.id == ui.contextMenuMessageId },
             forwardingMessage = messages.firstOrNull { it.id == ui.forwardingMessageId },
-            isPartnerTyping = ui.isPartnerTyping,
+            partnerActivityLabel = partnerActivity,
+            isPartnerTyping = ui.isPartnerTyping || partnerActivity != null,
             highlightedMessageId = ui.highlightedMessageId,
             viewingMediaMessageId = ui.viewingMediaMessageId,
             nowEpochMillis = now,
@@ -183,7 +240,15 @@ class ChatDetailViewModel(
             isSelfDestructPickerOpen = ui.isSelfDestructPickerOpen,
             isEncryptionKeySheetOpen = ui.isEncryptionKeySheetOpen,
             screenshotAlertBanner = ui.screenshotAlertBanner,
-            snackbarMessage = ui.snackbarMessage
+            snackbarMessage = ui.snackbarMessage,
+            unreadCount = ui.unreadCount,
+            unreadDividerBeforeMessageId = ui.unreadDividerBeforeMessageId ?: if (ui.unreadCount > 0 && messages.isNotEmpty()) {
+                val incoming = messages.filter { !it.isFromMe }
+                (incoming.takeLast(ui.unreadCount).firstOrNull()
+                    ?: messages.takeLast(ui.unreadCount.coerceAtMost(messages.size)).firstOrNull())?.id
+            } else {
+                null
+            }
         )
     }.stateIn(
         scope = viewModelScope,
@@ -202,11 +267,40 @@ class ChatDetailViewModel(
         activeChatFlow.value = chat
         messagesRepository.markAllIncomingRead(chat.id)
         if (isNewChat) {
+            draftSaveJob?.cancel()
+            lastTypingActionSentMs = 0L
+            lastObservedIncomingId = null
             stopVoicePlayback()
             cancelVoiceRecording()
-            interaction.value = ChatDetailInteraction()
+            interaction.value = ChatDetailInteraction(
+                draftText = chat.draftText.orEmpty(),
+                unreadCount = chat.unreadCount.coerceAtLeast(0)
+            )
         }
         startSelfDestructMonitor()
+        startIncomingReadObserver()
+    }
+
+    private fun startIncomingReadObserver() {
+        if (incomingReadJob?.isActive == true) return
+        incomingReadJob = viewModelScope.launch {
+            activeMessagesFlow.collect { messages ->
+                val currentChat = activeChatFlow.value ?: return@collect
+                val latestIncomingId = messages.lastOrNull { !it.isFromMe }?.id ?: return@collect
+                if (lastObservedIncomingId == null) {
+                    lastObservedIncomingId = latestIncomingId
+                } else if (latestIncomingId != lastObservedIncomingId) {
+                    lastObservedIncomingId = latestIncomingId
+                    messagesRepository.markAllIncomingRead(currentChat.id)
+                }
+            }
+        }
+    }
+
+    fun clearUnreadBadge() {
+        if (interaction.value.unreadCount > 0) {
+            interaction.update { it.copy(unreadCount = 0) }
+        }
     }
 
     fun loadOlderMessages() {
@@ -256,23 +350,56 @@ class ChatDetailViewModel(
 
     fun onDraftChanged(text: String) {
         interaction.update { it.copy(draftText = text) }
+        val chat = activeChatFlow.value ?: return
+        val now = System.currentTimeMillis()
+        if (text.isNotBlank() && interaction.value.editingMessageId == null) {
+            if (now - lastTypingActionSentMs >= 4_000L) {
+                lastTypingActionSentMs = now
+                messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.TYPING)
+            }
+        } else if (text.isEmpty() && lastTypingActionSentMs != 0L) {
+            lastTypingActionSentMs = 0L
+            messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.CANCEL)
+        }
+        draftSaveJob?.cancel()
+        draftSaveJob = viewModelScope.launch {
+            delay(700.milliseconds)
+            messagesRepository.saveDraft(chat.id, text)
+        }
     }
 
     fun appendEmojiToDraft(emoji: String) {
-        interaction.update { it.copy(draftText = it.draftText + emoji) }
+        onDraftChanged(interaction.value.draftText + emoji)
     }
 
     fun toggleEmojiPanel() {
+        val willOpen = !interaction.value.isEmojiPanelOpen
+        if (willOpen) {
+            messagesRepository.loadStickersAndGifs()
+        } else {
+            activeChatFlow.value?.let { messagesRepository.sendChatAction(it.id, ChatOutgoingAction.CANCEL) }
+        }
         interaction.update {
             it.copy(
-                isEmojiPanelOpen = !it.isEmojiPanelOpen,
+                isEmojiPanelOpen = willOpen,
                 isAttachmentSheetOpen = false
             )
         }
     }
 
     fun closeEmojiPanel() {
+        if (interaction.value.isEmojiPanelOpen) {
+            activeChatFlow.value?.let { messagesRepository.sendChatAction(it.id, ChatOutgoingAction.CANCEL) }
+        }
         interaction.update { it.copy(isEmojiPanelOpen = false) }
+    }
+
+    fun onChoosingStickerTab(choosing: Boolean) {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.sendChatAction(
+            chat.id,
+            if (choosing) ChatOutgoingAction.CHOOSING_STICKER else ChatOutgoingAction.CANCEL
+        )
     }
 
     fun sendCurrentDraft(isSilent: Boolean = false) {
@@ -280,6 +407,12 @@ class ChatDetailViewModel(
         val ui = interaction.value
         val text = ui.draftText.trim()
         if (text.isEmpty()) return
+
+        draftSaveJob?.cancel()
+        if (lastTypingActionSentMs != 0L) {
+            lastTypingActionSentMs = 0L
+            messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.CANCEL)
+        }
 
         val editingId = ui.editingMessageId
         if (editingId != null) {
@@ -310,10 +443,13 @@ class ChatDetailViewModel(
             isSilent = isSilent,
             selfDestructSeconds = activeTimerSeconds(chat)
         )
+        messagesRepository.saveDraft(chat.id, "")
         interaction.update {
             it.copy(
                 draftText = "",
                 replyingToId = null,
+                unreadCount = 0,
+                unreadDividerBeforeMessageId = null,
                 snackbarMessage = if (isSilent) "Sent silently without sound" else null
             )
         }
@@ -342,6 +478,7 @@ class ChatDetailViewModel(
             interaction.update { it.copy(isSchedulePickerOpen = false) }
             return
         }
+        draftSaveJob?.cancel()
         val replyTarget = uiState.value.replyingTo?.let { target ->
             ReplyPreview(target.id, target.senderName, target.previewSnippet())
         }
@@ -354,6 +491,7 @@ class ChatDetailViewModel(
             scheduleAtEpochSeconds = scheduleAtEpochSeconds,
             sendWhenOnline = sendWhenOnline
         )
+        messagesRepository.saveDraft(chat.id, "")
         val statusMsg = if (sendWhenOnline) {
             "Scheduled to send when online"
         } else {
@@ -395,6 +533,7 @@ class ChatDetailViewModel(
 
     fun openVideoNoteRecorder() {
         if (interaction.value.isRecordingVideoNote || interaction.value.isRecordingVoice) return
+        activeChatFlow.value?.let { messagesRepository.sendChatAction(it.id, ChatOutgoingAction.RECORDING_VIDEO) }
         interaction.update {
             it.copy(
                 isRecordingVideoNote = true,
@@ -405,6 +544,7 @@ class ChatDetailViewModel(
     }
 
     fun cancelVideoNoteRecorder() {
+        activeChatFlow.value?.let { messagesRepository.sendChatAction(it.id, ChatOutgoingAction.CANCEL) }
         interaction.update { it.copy(isRecordingVideoNote = false) }
     }
 
@@ -414,6 +554,7 @@ class ChatDetailViewModel(
         durationSeconds: Int
     ) {
         val chat = activeChatFlow.value ?: return
+        messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.CANCEL)
         interaction.update { it.copy(isRecordingVideoNote = false) }
         val replyTarget = uiState.value.replyingTo?.let { target ->
             ReplyPreview(target.id, target.senderName, target.previewSnippet())
@@ -454,6 +595,103 @@ class ChatDetailViewModel(
         onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
     }
 
+    fun sendStickerItem(sticker: StickerItem) {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.CANCEL)
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendStickerMessage(
+            chatId = chat.id,
+            sticker = sticker,
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        ) ?: messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Sticker(
+                emoji = sticker.emoji,
+                width = sticker.width,
+                height = sticker.height,
+                localPath = sticker.localPath,
+                thumbnailPath = sticker.thumbnailPath,
+                isAnimated = sticker.isAnimated
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(replyingToId = null, isEmojiPanelOpen = false) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun sendGifItem(gif: GifItem) {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.CANCEL)
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendGifMessage(
+            chatId = chat.id,
+            gif = gif,
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        ) ?: messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Animation(
+                durationSeconds = gif.durationSeconds,
+                width = gif.width,
+                height = gif.height,
+                localPath = gif.localPath,
+                thumbnailPath = gif.thumbnailPath
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(replyingToId = null, isEmojiPanelOpen = false) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun stagePickedMedia(
+        localPath: String,
+        title: String,
+        isVideo: Boolean,
+        durationSeconds: Int = 0
+    ) {
+        interaction.update {
+            it.copy(
+                isAttachmentSheetOpen = false,
+                pendingMediaDraft = PendingMediaDraft(
+                    localPath = localPath,
+                    title = title,
+                    isVideo = isVideo,
+                    durationSeconds = durationSeconds
+                )
+            )
+        }
+    }
+
+    fun dismissPendingMedia() {
+        interaction.update { it.copy(pendingMediaDraft = null) }
+    }
+
+    fun confirmSendPendingMedia(caption: String) {
+        val draft = interaction.value.pendingMediaDraft ?: return
+        interaction.update { it.copy(pendingMediaDraft = null) }
+        if (draft.isVideo) {
+            sendPickedVideo(
+                localPath = draft.localPath,
+                title = draft.title,
+                caption = caption.trim(),
+                durationSeconds = draft.durationSeconds
+            )
+        } else {
+            sendPickedPhoto(
+                localPath = draft.localPath,
+                title = draft.title,
+                caption = caption.trim()
+            )
+        }
+    }
+
     fun sendPickedPhoto(localPath: String, title: String = "Photo", caption: String = "") {
         val chat = activeChatFlow.value ?: return
         val replyTarget = uiState.value.replyingTo?.let { target ->
@@ -473,6 +711,111 @@ class ChatDetailViewModel(
         )
         interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
         onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun sendPickedVideo(
+        localPath: String,
+        title: String = "Video",
+        caption: String = "",
+        durationSeconds: Int = 0
+    ) {
+        val chat = activeChatFlow.value ?: return
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Video(
+                title = title,
+                caption = caption,
+                durationSeconds = durationSeconds.coerceAtLeast(0),
+                localPath = localPath
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun sendPickedAudio(
+        localPath: String,
+        title: String,
+        performer: String = "",
+        durationSeconds: Int = 0,
+        fileSize: String = ""
+    ) {
+        val chat = activeChatFlow.value ?: return
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Audio(
+                title = title,
+                performer = performer,
+                durationSeconds = durationSeconds,
+                fileSize = fileSize,
+                localPath = localPath
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun sendSharedLocation(
+        placeName: String,
+        address: String,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ) {
+        val chat = activeChatFlow.value ?: return
+        val cleanedPlace = placeName.trim().ifBlank { "Shared Location" }
+        val cleanedAddress = address.trim().ifBlank { "Location pin" }
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Location(
+                placeName = cleanedPlace,
+                address = cleanedAddress,
+                latitude = latitude,
+                longitude = longitude
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun sendSharedContact(name: String, phoneNumber: String) {
+        val chat = activeChatFlow.value ?: return
+        val cleanedName = name.trim()
+        if (cleanedName.isEmpty()) return
+        val replyTarget = uiState.value.replyingTo?.let { target ->
+            ReplyPreview(target.id, target.senderName, target.previewSnippet())
+        }
+        val sent = messagesRepository.sendContentMessage(
+            chatId = chat.id,
+            content = MessageContent.Contact(
+                name = cleanedName,
+                phoneNumber = phoneNumber.trim()
+            ),
+            replyTo = replyTarget,
+            selfDestructSeconds = activeTimerSeconds(chat)
+        )
+        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
+        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
+    }
+
+    fun downloadMedia(messageId: String) {
+        val chat = activeChatFlow.value ?: return
+        messagesRepository.downloadMessageMedia(chat.id, messageId)
+        interaction.update { it.copy(snackbarMessage = "Downloading file...") }
     }
 
     fun sendPickedDocument(
@@ -530,6 +873,7 @@ class ChatDetailViewModel(
             interaction.update { it.copy(snackbarMessage = "Unable to access microphone for voice recording") }
             return
         }
+        activeChatFlow.value?.let { messagesRepository.sendChatAction(it.id, ChatOutgoingAction.RECORDING_VOICE) }
         interaction.update {
             it.copy(
                 isRecordingVoice = true,
@@ -557,6 +901,9 @@ class ChatDetailViewModel(
         recordingJob = null
         recordedAmplitudes.clear()
         voiceAudioManager?.cancelRecording()
+        if (interaction.value.isRecordingVoice) {
+            activeChatFlow.value?.let { messagesRepository.sendChatAction(it.id, ChatOutgoingAction.CANCEL) }
+        }
         interaction.update { it.copy(isRecordingVoice = false, recordingSeconds = 0) }
     }
 
@@ -564,6 +911,7 @@ class ChatDetailViewModel(
         val chat = activeChatFlow.value ?: return
         recordingJob?.cancel()
         recordingJob = null
+        messagesRepository.sendChatAction(chat.id, ChatOutgoingAction.CANCEL)
         val recorded = voiceAudioManager?.stopRecording()
         val fallbackSeconds = interaction.value.recordingSeconds
         val sampledWaveform = normalizeWaveform(recordedAmplitudes.toList())
@@ -590,7 +938,22 @@ class ChatDetailViewModel(
     }
 
     fun toggleVoicePlayback(message: ChatMessage) {
-        val content = message.content as? MessageContent.VoiceNote ?: return
+        val localPath: String?
+        val durationSeconds: Int
+        val downloadingMsg: String
+        when (val content = message.content) {
+            is MessageContent.VoiceNote -> {
+                localPath = content.localPath
+                durationSeconds = content.durationSeconds
+                downloadingMsg = "Voice note audio is still downloading"
+            }
+            is MessageContent.Audio -> {
+                localPath = content.localPath
+                durationSeconds = content.durationSeconds
+                downloadingMsg = "Audio track is still downloading"
+            }
+            else -> return
+        }
         val currentId = interaction.value.playingVoiceMessageId
         if (currentId == message.id) {
             stopVoicePlayback()
@@ -598,7 +961,6 @@ class ChatDetailViewModel(
         }
         stopVoicePlayback()
 
-        val localPath = content.localPath
         if (voiceAudioManager != null && localPath != null) {
             val started = voiceAudioManager.startPlayback(localPath) {
                 voicePlaybackJob?.cancel()
@@ -606,7 +968,7 @@ class ChatDetailViewModel(
                 interaction.update { it.copy(playingVoiceMessageId = null, playingVoiceProgress = 0f) }
             }
             if (!started) {
-                interaction.update { it.copy(snackbarMessage = "Voice note audio is still downloading") }
+                interaction.update { it.copy(snackbarMessage = downloadingMsg) }
                 return
             }
             interaction.update {
@@ -626,7 +988,7 @@ class ChatDetailViewModel(
             it.copy(playingVoiceMessageId = message.id, playingVoiceProgress = 0f)
         }
         voicePlaybackJob = viewModelScope.launch {
-            val steps = (content.durationSeconds.coerceAtLeast(2) * 10)
+            val steps = (durationSeconds.coerceAtLeast(2) * 10)
             for (i in 1..steps) {
                 delay(100.milliseconds)
                 interaction.update { it.copy(playingVoiceProgress = i.toFloat() / steps) }
@@ -774,6 +1136,40 @@ class ChatDetailViewModel(
         syncLatestMessageSummary(chat.id)
     }
 
+    fun requestDeleteSingle(messageId: String) {
+        interaction.update {
+            it.copy(contextMenuMessageId = null, pendingDeleteMessageIds = setOf(messageId))
+        }
+    }
+
+    fun requestDeleteSelected() {
+        val ids = interaction.value.selectedMessageIds
+        if (ids.isEmpty()) return
+        interaction.update { it.copy(pendingDeleteMessageIds = ids) }
+    }
+
+    fun dismissDeleteConfirmation() {
+        interaction.update { it.copy(pendingDeleteMessageIds = null) }
+    }
+
+    fun confirmDeleteMessages(revokeForAll: Boolean) {
+        val chat = activeChatFlow.value ?: return
+        val ids = interaction.value.pendingDeleteMessageIds ?: return
+        if (ids.isEmpty()) {
+            interaction.update { it.copy(pendingDeleteMessageIds = null) }
+            return
+        }
+        messagesRepository.deleteMessages(chat.id, ids, revokeForAll)
+        interaction.update {
+            it.copy(
+                pendingDeleteMessageIds = null,
+                selectedMessageIds = it.selectedMessageIds - ids,
+                snackbarMessage = if (ids.size == 1) "Message deleted" else "Deleted ${ids.size} message(s)"
+            )
+        }
+        syncLatestMessageSummary(chat.id)
+    }
+
     fun openForwardPicker(message: ChatMessage) {
         if (activeChatFlow.value?.chatType == ChatType.SECRET) {
             interaction.update {
@@ -817,6 +1213,19 @@ class ChatDetailViewModel(
 
     fun openSearch() {
         interaction.update { it.copy(isSearchOpen = true, searchQuery = "", currentSearchMatchIndex = 0) }
+    }
+
+    fun searchMentionOrHashtag(token: String) {
+        val cleaned = token.trim()
+        if (cleaned.isEmpty()) return
+        interaction.update {
+            it.copy(
+                isSearchOpen = true,
+                searchQuery = cleaned,
+                currentSearchMatchIndex = 0,
+                isChatInfoOpen = false
+            )
+        }
     }
 
     fun closeSearch() {

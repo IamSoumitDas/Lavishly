@@ -9,6 +9,7 @@ import com.soumit.lavishly.data.chats.ChatsRepository
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
 import com.soumit.lavishly.data.chats.StoryItem
+import com.soumit.lavishly.data.chats.TelegramChatFolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.update
 
 enum class HomeTab {
     CHATS,
+    UPDATES,
+    CONTACTS,
     SETTINGS
 }
 
@@ -30,6 +33,9 @@ data class ChatsUiState(
     val selectedTab: HomeTab = HomeTab.CHATS,
     val searchQuery: String = "",
     val selectedFolder: ChatFolder = ChatFolder.ALL,
+    val telegramFolders: List<TelegramChatFolder> = emptyList(),
+    val selectedTelegramFolderId: Int? = null,
+    val myAvatarPath: String? = null,
     val isArchivedExpanded: Boolean = false,
     val allChats: List<ChatItem> = emptyList(),
     val visibleChats: List<ChatItem> = emptyList(),
@@ -49,6 +55,7 @@ private data class ChatsInteractionState(
     val selectedTab: HomeTab = HomeTab.CHATS,
     val searchQuery: String = "",
     val selectedFolder: ChatFolder = ChatFolder.ALL,
+    val selectedTelegramFolderId: Int? = null,
     val isArchivedExpanded: Boolean = false,
     val activeStoryId: String? = null,
     val longPressedChatId: String? = null,
@@ -57,18 +64,44 @@ private data class ChatsInteractionState(
     val statusBannerMessage: String? = null
 )
 
+private data class RepoSnapshot(
+    val chats: List<ChatItem>,
+    val stories: List<StoryItem>,
+    val contacts: List<ContactItem>,
+    val folders: List<TelegramChatFolder>,
+    val myAvatarPath: String?
+)
+
 class ChatsViewModel(
     private val repository: ChatsRepository
 ) : ViewModel() {
 
     private val interaction = MutableStateFlow(ChatsInteractionState())
 
-    val uiState: StateFlow<ChatsUiState> = combine(
+    private val repoDataFlow = combine(
         repository.chats,
         repository.stories,
         repository.contacts,
+        repository.chatFolders,
+        repository.myProfileAvatarPath
+    ) { chats, stories, contacts, folders, myAvatarPath ->
+        RepoSnapshot(
+            chats = chats,
+            stories = stories,
+            contacts = contacts,
+            folders = folders,
+            myAvatarPath = myAvatarPath
+        )
+    }
+
+    val uiState: StateFlow<ChatsUiState> = combine(
+        repoDataFlow,
         interaction
-    ) { chats, stories, contacts, ui ->
+    ) { repo, ui ->
+        val chats = repo.chats
+        val stories = repo.stories
+        val contacts = repo.contacts
+        val telegramFolders = repo.folders
         val query = ui.searchQuery.trim().lowercase()
 
         val activeChats = chats.filter { !it.isArchived }
@@ -80,8 +113,19 @@ class ChatsViewModel(
             }
         }
 
+        val activeTelegramFolder = ui.selectedTelegramFolderId?.let { id ->
+            telegramFolders.firstOrNull { it.id == id }
+        }
+
         val filtered = activeChats
-            .filter { chat -> matchesFolder(chat, ui.selectedFolder) }
+            .filter { chat ->
+                if (activeTelegramFolder != null) {
+                    val numericId = chat.id.toLongOrNull()
+                    numericId != null && numericId in activeTelegramFolder.chatIds
+                } else {
+                    matchesFolder(chat, ui.selectedFolder)
+                }
+            }
             .filter { chat ->
                 if (query.isEmpty()) true
                 else chat.title.lowercase().contains(query) ||
@@ -98,6 +142,9 @@ class ChatsViewModel(
             selectedTab = ui.selectedTab,
             searchQuery = ui.searchQuery,
             selectedFolder = ui.selectedFolder,
+            telegramFolders = telegramFolders,
+            selectedTelegramFolderId = activeTelegramFolder?.id,
+            myAvatarPath = repo.myAvatarPath,
             isArchivedExpanded = ui.isArchivedExpanded,
             allChats = chats,
             visibleChats = filtered,
@@ -134,7 +181,21 @@ class ChatsViewModel(
     }
 
     fun onFolderSelected(folder: ChatFolder) {
-        interaction.update { it.copy(selectedFolder = folder) }
+        interaction.update {
+            it.copy(
+                selectedFolder = folder,
+                selectedTelegramFolderId = null
+            )
+        }
+    }
+
+    fun onTelegramFolderSelected(folderId: Int?) {
+        interaction.update {
+            it.copy(
+                selectedTelegramFolderId = folderId,
+                selectedFolder = if (folderId == null) ChatFolder.ALL else it.selectedFolder
+            )
+        }
     }
 
     fun toggleArchivedExpanded() {
@@ -211,7 +272,8 @@ class ChatsViewModel(
                 isComposeSheetOpen = false,
                 activeDrawerDestination = null,
                 selectedTab = HomeTab.CHATS,
-                selectedFolder = ChatFolder.ALL
+                selectedFolder = ChatFolder.ALL,
+                selectedTelegramFolderId = null
             )
         }
         return chat
@@ -224,7 +286,8 @@ class ChatsViewModel(
                 isComposeSheetOpen = false,
                 activeDrawerDestination = null,
                 selectedTab = HomeTab.CHATS,
-                selectedFolder = ChatFolder.ALL
+                selectedFolder = ChatFolder.ALL,
+                selectedTelegramFolderId = null
             )
         }
         return chat
@@ -238,10 +301,11 @@ class ChatsViewModel(
         interaction.update {
             it.copy(
                 selectedTab = HomeTab.CHATS,
-                selectedFolder = ChatFolder.ALL
+                selectedFolder = ChatFolder.ALL,
+                selectedTelegramFolderId = null
             )
         }
-        return uiState.value.visibleChats.firstOrNull { it.chatType == ChatType.SAVED_MESSAGES }
+        return uiState.value.allChats.firstOrNull { it.chatType == ChatType.SAVED_MESSAGES }
     }
 
     fun openDrawerDestination(destination: DrawerDestination) {

@@ -31,7 +31,8 @@ data class UserProfile(
     val username: String = "",
     val phoneNumber: String = "",
     val bio: String = "",
-    val avatarColorHex: Long = 0xFF006494L
+    val avatarColorHex: Long = 0xFF006494L,
+    val avatarPath: String? = null
 ) {
     val initials: String
         get() = displayName
@@ -54,7 +55,9 @@ data class AppearancePreferences(
     val bubbleFillMode: BubbleFillMode = chatColorConcept.defaultConfig.bubbleFill,
     val wallpaperPattern: WallpaperPattern = chatColorConcept.defaultConfig.wallpaper,
     val chatDensity: ChatDensity = chatColorConcept.defaultConfig.density,
-    val hairlineBorders: Boolean = chatColorConcept.defaultConfig.hairlineBorders
+    val hairlineBorders: Boolean = chatColorConcept.defaultConfig.hairlineBorders,
+    val useTelegramWallpaper: Boolean = true,
+    val selectedTelegramBackgroundId: Long? = null
 )
 
 data class NotificationPreferences(
@@ -117,8 +120,10 @@ interface SettingsRepository {
         phoneNumber: String,
         avatarColorHex: Long,
         username: String = "",
-        bio: String = ""
+        bio: String = "",
+        avatarPath: String? = null
     )
+    fun updateProfileAvatarPath(avatarPath: String?) {}
     fun updateProfile(displayName: String, username: String, bio: String, avatarColorHex: Long)
     fun updateThemeMode(mode: ThemeMode)
     fun updateDynamicColor(enabled: Boolean)
@@ -132,6 +137,8 @@ interface SettingsRepository {
     fun updateWallpaperPattern(pattern: WallpaperPattern)
     fun updateChatDensity(density: ChatDensity)
     fun updateHairlineBorders(enabled: Boolean)
+    fun updateUseTelegramWallpaper(enabled: Boolean) {}
+    fun selectTelegramBackground(backgroundId: Long?) {}
     fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences)
     fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences)
     fun setPasscodePin(pin: String)
@@ -160,7 +167,8 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         phoneNumber: String,
         avatarColorHex: Long,
         username: String,
-        bio: String
+        bio: String,
+        avatarPath: String?
     ) {
         _settings.update { state ->
             state.copy(
@@ -169,9 +177,17 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                     phoneNumber = phoneNumber,
                     avatarColorHex = avatarColorHex,
                     username = username.ifBlank { state.profile.username },
-                    bio = bio.ifBlank { state.profile.bio }
+                    bio = bio.ifBlank { state.profile.bio },
+                    avatarPath = avatarPath ?: state.profile.avatarPath
                 )
             )
+        }
+    }
+
+    override fun updateProfileAvatarPath(avatarPath: String?) {
+        if (avatarPath == _settings.value.profile.avatarPath) return
+        _settings.update { state ->
+            state.copy(profile = state.profile.copy(avatarPath = avatarPath))
         }
     }
 
@@ -286,6 +302,26 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
     override fun updateHairlineBorders(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_HAIRLINE_BORDERS, enabled) }
         _settings.update { it.copy(appearance = it.appearance.copy(hairlineBorders = enabled)) }
+    }
+
+    override fun updateUseTelegramWallpaper(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_USE_TELEGRAM_WALLPAPER, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(useTelegramWallpaper = enabled)) }
+    }
+
+    override fun selectTelegramBackground(backgroundId: Long?) {
+        prefs.edit {
+            if (backgroundId == null) remove(KEY_SELECTED_TELEGRAM_BG_ID)
+            else putLong(KEY_SELECTED_TELEGRAM_BG_ID, backgroundId)
+        }
+        _settings.update {
+            it.copy(
+                appearance = it.appearance.copy(
+                    selectedTelegramBackgroundId = backgroundId,
+                    useTelegramWallpaper = true
+                )
+            )
+        }
     }
 
     override fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences) {
@@ -447,6 +483,12 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         } else {
             themeDefaults.hairlineBorders
         }
+        val useTelegramWallpaper = prefs.getBoolean(KEY_USE_TELEGRAM_WALLPAPER, true)
+        val selectedTelegramBackgroundId = if (prefs.contains(KEY_SELECTED_TELEGRAM_BG_ID)) {
+            prefs.getLong(KEY_SELECTED_TELEGRAM_BG_ID, 0L).takeIf { it != 0L }
+        } else {
+            null
+        }
 
         return AppSettingsState(
             profile = UserProfile(
@@ -466,7 +508,9 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                 bubbleFillMode = bubbleFillMode,
                 wallpaperPattern = wallpaperPattern,
                 chatDensity = chatDensity,
-                hairlineBorders = hairlineBorders
+                hairlineBorders = hairlineBorders,
+                useTelegramWallpaper = useTelegramWallpaper,
+                selectedTelegramBackgroundId = selectedTelegramBackgroundId
             ),
             notifications = NotificationPreferences(
                 privateChats = prefs.getBoolean(KEY_NOTIF_PRIVATE, true),
@@ -526,6 +570,8 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         const val KEY_WALLPAPER_PATTERN = "appearance_wallpaper_pattern"
         const val KEY_CHAT_DENSITY = "appearance_chat_density"
         const val KEY_HAIRLINE_BORDERS = "appearance_hairline_borders"
+        const val KEY_USE_TELEGRAM_WALLPAPER = "appearance_use_telegram_wallpaper"
+        const val KEY_SELECTED_TELEGRAM_BG_ID = "appearance_selected_telegram_bg_id"
         const val KEY_NOTIF_PRIVATE = "notif_private"
         const val KEY_NOTIF_GROUPS = "notif_groups"
         const val KEY_NOTIF_CHANNELS = "notif_channels"

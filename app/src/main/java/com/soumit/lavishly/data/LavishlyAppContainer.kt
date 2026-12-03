@@ -10,6 +10,7 @@ import com.soumit.lavishly.data.chats.ChatsRepository
 import com.soumit.lavishly.data.settings.LocalSettingsRepository
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.telegram.TdlibAuthRepository
+import com.soumit.lavishly.data.telegram.TdlibBackgroundsRepository
 import com.soumit.lavishly.data.telegram.TdlibCallController
 import com.soumit.lavishly.data.telegram.TdlibChatMessagesRepository
 import com.soumit.lavishly.data.telegram.TdlibChatsRepository
@@ -36,6 +37,7 @@ class LavishlyAppContainer(context: Context) {
     val authRepository: AuthRepository = TdlibAuthRepository(tdlibManager)
     val chatsRepository: ChatsRepository = TdlibChatsRepository(tdlibManager)
     val chatMessagesRepository: ChatMessagesRepository = TdlibChatMessagesRepository(tdlibManager)
+    val backgroundsRepository: TdlibBackgroundsRepository = TdlibBackgroundsRepository(tdlibManager)
     val callController: CallController = TdlibCallController(appContext, tdlibManager)
     val voiceAudioManager: VoiceAudioManager = AndroidVoiceAudioManager(appContext)
     val settingsRepository: SettingsRepository = LocalSettingsRepository(appContext)

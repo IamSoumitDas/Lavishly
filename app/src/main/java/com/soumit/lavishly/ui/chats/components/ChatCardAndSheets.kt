@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,12 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkChatRead
@@ -52,28 +51,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.ui.unit.sp
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
+import com.soumit.lavishly.ui.components.TelegramAvatar
 import com.soumit.lavishly.ui.secret.SecretEmerald
 import com.soumit.lavishly.ui.secret.formatTimerLabel
-import java.io.File
+import com.soumit.lavishly.ui.theme.ChatColorPalette
 
 @Composable
 fun ArchivedChatsExpandableCard(
@@ -82,7 +80,9 @@ fun ArchivedChatsExpandableCard(
     onToggleExpand: () -> Unit,
     onChatClick: (ChatItem) -> Unit,
     onChatLongPress: (ChatItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    palette: ChatColorPalette? = null,
+    isCompact: Boolean = false
 ) {
     if (archivedChats.isEmpty()) return
 
@@ -91,34 +91,39 @@ fun ArchivedChatsExpandableCard(
         targetValue = if (isExpanded) 180f else 0f,
         label = "archiveChevron"
     )
+    val accentColor = palette?.accent ?: MaterialTheme.colorScheme.primary
+    val containerColor = palette?.topBarBg ?: MaterialTheme.colorScheme.surfaceContainerLow
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        border = BorderStroke(
+            0.75.dp,
+            (palette?.divider ?: MaterialTheme.colorScheme.outlineVariant).copy(alpha = 0.6f)
+        )
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = if (isCompact) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
                     modifier = Modifier.size(44.dp),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                    color = accentColor.copy(alpha = 0.14f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Archive,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            tint = accentColor,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -128,12 +133,12 @@ fun ArchivedChatsExpandableCard(
                     Text(
                         text = "Archived Chats",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = palette?.topBarContent ?: MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = archivedChats.joinToString(", ") { it.title },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette?.mutedMeta ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -156,7 +161,7 @@ fun ArchivedChatsExpandableCard(
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = if (isExpanded) "Collapse archived" else "Expand archived",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = palette?.mutedMeta ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.rotate(chevronRotation)
                 )
             }
@@ -167,7 +172,7 @@ fun ArchivedChatsExpandableCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        color = (palette?.divider ?: MaterialTheme.colorScheme.outlineVariant).copy(alpha = 0.5f),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                     archivedChats.forEach { chat ->
@@ -175,7 +180,9 @@ fun ArchivedChatsExpandableCard(
                             chat = chat,
                             onClick = { onChatClick(chat) },
                             onLongClick = { onChatLongPress(chat) },
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            palette = palette,
+                            isCompact = isCompact
                         )
                     }
                 }
@@ -195,32 +202,62 @@ fun ExpressiveChatCard(
         MaterialTheme.colorScheme.surfaceContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    },
+    palette: ChatColorPalette? = null,
+    isCompact: Boolean = false,
+    hairlineBorders: Boolean = false
 ) {
+    val accentColor = palette?.accent ?: MaterialTheme.colorScheme.primary
+    val onAccentColor = palette?.onAccent ?: MaterialTheme.colorScheme.onPrimary
+    val readTickColor = palette?.readTick ?: MaterialTheme.colorScheme.primary
+    val titleColor = if (chat.chatType == ChatType.SECRET) {
+        SecretEmerald
+    } else {
+        palette?.topBarContent ?: MaterialTheme.colorScheme.onSurface
+    }
+    val metaColor = palette?.mutedMeta ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val cardShape = RoundedCornerShape(if (isCompact) 16.dp else 20.dp)
+    val cardBg = if (palette != null) {
+        if (chat.isPinned) palette.topBarBg else containerColor
+    } else {
+        containerColor
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(cardShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(22.dp),
-        color = containerColor,
-        tonalElevation = if (chat.isPinned) 1.dp else 0.dp
+        shape = cardShape,
+        color = cardBg,
+        border = if (hairlineBorders && palette != null) {
+            BorderStroke(0.5.dp, palette.divider)
+        } else {
+            null
+        },
+        tonalElevation = if (chat.isPinned && palette == null) 1.dp else 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = if (isCompact) 9.dp else 11.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            ChatAvatarBadge(chat = chat)
+            ChatAvatarBadge(
+                chat = chat,
+                badgeBorderColor = cardBg
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -236,21 +273,21 @@ fun ExpressiveChatCard(
                             ChatType.GROUP -> Icon(
                                 imageVector = Icons.Rounded.Group,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = metaColor,
                                 modifier = Modifier.size(16.dp)
                             )
 
                             ChatType.CHANNEL -> Icon(
                                 imageVector = Icons.Rounded.Campaign,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = metaColor,
                                 modifier = Modifier.size(16.dp)
                             )
 
                             ChatType.BOT -> Icon(
                                 imageVector = Icons.Rounded.SmartToy,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = metaColor,
                                 modifier = Modifier.size(15.dp)
                             )
 
@@ -268,21 +305,27 @@ fun ExpressiveChatCard(
                             text = chat.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (chat.chatType == ChatType.SECRET) {
-                                SecretEmerald
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
+                            color = titleColor,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
 
                         if (chat.isVerified) {
                             Icon(
                                 imageVector = Icons.Rounded.Verified,
                                 contentDescription = "Verified",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = accentColor,
                                 modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        if (chat.isPremium) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Telegram Premium",
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
 
@@ -290,7 +333,7 @@ fun ExpressiveChatCard(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
                                 contentDescription = "Muted",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                tint = metaColor.copy(alpha = 0.7f),
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -300,17 +343,17 @@ fun ExpressiveChatCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (chat.lastMessageFromMe && !chat.isTyping) {
-                            DeliveryReceiptIcon(status = chat.deliveryStatus)
+                        if (chat.lastMessageFromMe && !chat.isTyping && chat.draftText.isNullOrBlank()) {
+                            DeliveryReceiptIcon(
+                                status = chat.deliveryStatus,
+                                readColor = readTickColor,
+                                mutedColor = metaColor
+                            )
                         }
                         Text(
                             text = chat.timestamp,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (chat.unreadCount > 0 && !chat.isMuted) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            color = if (chat.unreadCount > 0 && !chat.isMuted) accentColor else metaColor
                         )
                     }
                 }
@@ -320,44 +363,70 @@ fun ExpressiveChatCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    if (chat.isTyping) {
-                        Text(
-                            text = "typing...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        val previewText = buildAnnotatedString {
-                            if (!chat.senderPrefix.isNullOrBlank()) {
+                    when {
+                        chat.isTyping -> {
+                            Text(
+                                text = "typing...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = accentColor,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        !chat.draftText.isNullOrBlank() -> {
+                            val draftAnnotated = buildAnnotatedString {
                                 withStyle(
                                     SpanStyle(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Medium
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 ) {
-                                    append("${chat.senderPrefix}: ")
+                                    append("Draft: ")
                                 }
+                                append(chat.draftText)
                             }
-                            append(chat.lastMessage)
+                            Text(
+                                text = draftAnnotated,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = metaColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        Text(
-                            text = previewText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+
+                        else -> {
+                            val previewText = buildAnnotatedString {
+                                if (!chat.senderPrefix.isNullOrBlank()) {
+                                    withStyle(
+                                        SpanStyle(
+                                            color = titleColor,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    ) {
+                                        append("${chat.senderPrefix}: ")
+                                    }
+                                }
+                                append(chat.lastMessage)
+                            }
+                            Text(
+                                text = previewText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = metaColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         if (chat.chatType == ChatType.SECRET && chat.selfDestructSeconds > 0) {
                             Surface(
@@ -385,13 +454,47 @@ fun ExpressiveChatCard(
                             }
                         }
 
+                        if (chat.unreadMentionCount > 0) {
+                            Surface(
+                                modifier = Modifier.size(21.dp),
+                                shape = CircleShape,
+                                color = accentColor
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "@",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = onAccentColor
+                                    )
+                                }
+                            }
+                        }
+
+                        if (chat.unreadReactionCount > 0) {
+                            Surface(
+                                modifier = Modifier.size(21.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = "Unread reactions",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         if (chat.unreadCount > 0) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = if (chat.isMuted) {
                                     MaterialTheme.colorScheme.surfaceContainerHighest
                                 } else {
-                                    MaterialTheme.colorScheme.primary
+                                    accentColor
                                 }
                             ) {
                                 Text(
@@ -401,7 +504,7 @@ fun ExpressiveChatCard(
                                     color = if (chat.isMuted) {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     } else {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        onAccentColor
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
@@ -410,7 +513,7 @@ fun ExpressiveChatCard(
                             Icon(
                                 imageVector = Icons.Rounded.PushPin,
                                 contentDescription = "Pinned",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                tint = metaColor.copy(alpha = 0.75f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -422,92 +525,42 @@ fun ExpressiveChatCard(
 }
 
 @Composable
-private fun ChatAvatarBadge(chat: ChatItem) {
-    val avatarFile = remember(chat.avatarPath) {
-        chat.avatarPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
-    }
-
-    Box(contentAlignment = Alignment.BottomEnd) {
-        Surface(
-            modifier = Modifier.size(52.dp),
-            shape = CircleShape,
-            color = Color(chat.avatarColorHex)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                when {
-                    chat.chatType == ChatType.SAVED_MESSAGES -> {
-                        Icon(
-                            imageVector = Icons.Rounded.Bookmark,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    avatarFile != null -> {
-                        AsyncImage(
-                            model = avatarFile,
-                            contentDescription = chat.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    else -> {
-                        Text(
-                            text = chat.initials,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
-
-        if (chat.chatType == ChatType.SECRET) {
-            Surface(
-                modifier = Modifier.size(20.dp),
-                shape = CircleShape,
-                color = SecretEmerald,
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Encrypted",
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-            }
-        } else if (chat.isOnline) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF22C55E))
-            )
-        }
-    }
+private fun ChatAvatarBadge(
+    chat: ChatItem,
+    badgeBorderColor: Color = MaterialTheme.colorScheme.surface
+) {
+    TelegramAvatar(
+        title = chat.title,
+        initials = chat.initials,
+        avatarColorHex = chat.avatarColorHex,
+        avatarPath = chat.avatarPath,
+        size = 52.dp,
+        isSavedMessages = chat.chatType == ChatType.SAVED_MESSAGES,
+        isOnline = chat.isOnline,
+        isSecret = chat.chatType == ChatType.SECRET,
+        badgeBorderColor = badgeBorderColor
+    )
 }
 
 @Composable
-private fun DeliveryReceiptIcon(status: MessageDeliveryStatus) {
+private fun DeliveryReceiptIcon(
+    status: MessageDeliveryStatus,
+    readColor: Color = MaterialTheme.colorScheme.primary,
+    mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
     when (status) {
         MessageDeliveryStatus.NONE -> Unit
         MessageDeliveryStatus.SENT -> Icon(
             imageVector = Icons.Rounded.Done,
             contentDescription = "Sent",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = mutedColor,
             modifier = Modifier.size(15.dp)
         )
 
         MessageDeliveryStatus.READ -> Icon(
             imageVector = Icons.Rounded.DoneAll,
             contentDescription = "Read",
-            tint = MaterialTheme.colorScheme.primary,
+            tint = readColor,
             modifier = Modifier.size(15.dp)
         )
     }
@@ -559,7 +612,6 @@ internal fun ChatQuickActionsSheetContent(
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Preview header card
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -573,7 +625,7 @@ internal fun ChatQuickActionsSheetContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    ChatAvatarBadge(chat = chat)
+                    ChatAvatarBadge(chat = chat, badgeBorderColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = chat.title,
@@ -583,6 +635,7 @@ internal fun ChatQuickActionsSheetContent(
                         Text(
                             text = when {
                                 chat.isTyping -> "typing..."
+                                chat.statusLabel.isNotBlank() -> chat.statusLabel
                                 chat.isOnline -> "online"
                                 else -> "last active ${chat.timestamp}"
                             },
@@ -750,19 +803,15 @@ internal fun ComposeNewChatSheetContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Surface(
-                            modifier = Modifier.size(44.dp),
-                            shape = CircleShape,
-                            color = Color(contact.avatarColorHex)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = contact.initials,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White
-                                )
-                            }
-                        }
+                        TelegramAvatar(
+                            title = contact.name,
+                            initials = contact.initials,
+                            avatarColorHex = contact.avatarColorHex,
+                            avatarPath = contact.avatarPath,
+                            size = 44.dp,
+                            isOnline = contact.isOnline,
+                            badgeBorderColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = contact.name,

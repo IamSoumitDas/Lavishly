@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
@@ -53,7 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.soumit.lavishly.data.settings.ThemeMode
+import com.soumit.lavishly.data.telegram.TelegramBackgroundItem
 import com.soumit.lavishly.data.updater.UpdaterStatus
+import com.soumit.lavishly.ui.components.TelegramAvatar
 import com.soumit.lavishly.ui.settings.components.AppearanceSettingsSheet
 import com.soumit.lavishly.ui.settings.components.DataStorageSheet
 import com.soumit.lavishly.ui.settings.components.EditProfileSheet
@@ -69,6 +70,7 @@ fun SettingsRoute(
     onShowMessage: (String) -> Unit,
     onSignOut: () -> Unit,
     updaterUiState: AppUpdaterUiState = AppUpdaterUiState(),
+    telegramBackgrounds: List<TelegramBackgroundItem> = emptyList(),
     onCheckUpdatesClick: () -> Unit = {},
     onToggleAutoCheckUpdates: (Boolean) -> Unit = {}
 ) {
@@ -114,6 +116,7 @@ fun SettingsRoute(
             AppearanceSettingsSheet(
                 appearance = uiState.settings.appearance,
                 isDarkTheme = isDarkTheme,
+                telegramBackgrounds = telegramBackgrounds,
                 onDismiss = viewModel::dismissSheet,
                 onThemeModeChange = viewModel::setThemeMode,
                 onDynamicColorChange = viewModel::setDynamicColor,
@@ -126,7 +129,9 @@ fun SettingsRoute(
                 onBubbleFillModeChange = viewModel::setBubbleFillMode,
                 onWallpaperPatternChange = viewModel::setWallpaperPattern,
                 onChatDensityChange = viewModel::setChatDensity,
-                onHairlineBordersChange = viewModel::setHairlineBorders
+                onHairlineBordersChange = viewModel::setHairlineBorders,
+                onUseTelegramWallpaperChange = viewModel::setUseTelegramWallpaper,
+                onSelectTelegramBackground = viewModel::selectTelegramBackground
             )
         }
 
@@ -224,19 +229,13 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Surface(
-                            modifier = Modifier.size(68.dp),
-                            shape = CircleShape,
-                            color = Color(profile.avatarColorHex)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = profile.initials,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = Color.White
-                                )
-                            }
-                        }
+                        TelegramAvatar(
+                            title = profile.displayName.ifBlank { "Telegram Account" },
+                            initials = profile.initials,
+                            avatarColorHex = profile.avatarColorHex,
+                            avatarPath = profile.avatarPath,
+                            size = 68.dp
+                        )
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

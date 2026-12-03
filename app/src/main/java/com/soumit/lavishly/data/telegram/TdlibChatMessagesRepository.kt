@@ -2,31 +2,62 @@ package com.soumit.lavishly.data.telegram
 
 import com.soumit.lavishly.data.chat.ChatMessage
 import com.soumit.lavishly.data.chat.ChatMessagesRepository
+import com.soumit.lavishly.data.chat.ChatOutgoingAction
+import com.soumit.lavishly.data.chat.GifItem
 import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chat.MessageReaction
 import com.soumit.lavishly.data.chat.PollOption
 import com.soumit.lavishly.data.chat.ReplyPreview
+import com.soumit.lavishly.data.chat.StickerItem
+import com.soumit.lavishly.data.chat.StickerPack
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
 import dev.g000sha256.tdl.TdlResult
+import dev.g000sha256.tdl.dto.CallDiscardReasonDeclined
+import dev.g000sha256.tdl.dto.CallDiscardReasonMissed
+import dev.g000sha256.tdl.dto.ChatActionCancel
+import dev.g000sha256.tdl.dto.ChatActionChoosingSticker
+import dev.g000sha256.tdl.dto.ChatActionRecordingVideoNote
+import dev.g000sha256.tdl.dto.ChatActionRecordingVoiceNote
+import dev.g000sha256.tdl.dto.ChatActionTyping
+import dev.g000sha256.tdl.dto.ChatActionUploadingPhoto
+import dev.g000sha256.tdl.dto.Contact
+import dev.g000sha256.tdl.dto.DraftMessage
+import dev.g000sha256.tdl.dto.DraftMessageContentText
 import dev.g000sha256.tdl.dto.FormattedText
+import dev.g000sha256.tdl.dto.InputAnimation
+import dev.g000sha256.tdl.dto.InputAudio
 import dev.g000sha256.tdl.dto.InputDocument
+import dev.g000sha256.tdl.dto.InputFileId
 import dev.g000sha256.tdl.dto.InputFileLocal
+import dev.g000sha256.tdl.dto.InputMessageAnimation
+import dev.g000sha256.tdl.dto.InputMessageAudio
+import dev.g000sha256.tdl.dto.InputMessageContact
 import dev.g000sha256.tdl.dto.InputMessageContent
 import dev.g000sha256.tdl.dto.InputMessageDocument
+import dev.g000sha256.tdl.dto.InputMessageLocation
 import dev.g000sha256.tdl.dto.InputMessagePhoto
 import dev.g000sha256.tdl.dto.InputMessagePoll
 import dev.g000sha256.tdl.dto.InputMessageReplyToMessage
+import dev.g000sha256.tdl.dto.InputMessageSticker
 import dev.g000sha256.tdl.dto.InputMessageText
+import dev.g000sha256.tdl.dto.InputMessageVideo
 import dev.g000sha256.tdl.dto.InputMessageVideoNote
 import dev.g000sha256.tdl.dto.InputMessageVoiceNote
 import dev.g000sha256.tdl.dto.InputPhoto
 import dev.g000sha256.tdl.dto.InputPollOption
 import dev.g000sha256.tdl.dto.InputPollTypeRegular
+import dev.g000sha256.tdl.dto.InputSticker
 import dev.g000sha256.tdl.dto.InputThumbnail
+import dev.g000sha256.tdl.dto.InputVideo
 import dev.g000sha256.tdl.dto.InputVideoNote
 import dev.g000sha256.tdl.dto.InputVoiceNote
+import dev.g000sha256.tdl.dto.Location
 import dev.g000sha256.tdl.dto.Message
+import dev.g000sha256.tdl.dto.MessageAnimation
+import dev.g000sha256.tdl.dto.MessageAudio
+import dev.g000sha256.tdl.dto.MessageCall
+import dev.g000sha256.tdl.dto.MessageContact
 import dev.g000sha256.tdl.dto.MessageDocument
 import dev.g000sha256.tdl.dto.MessageLocation
 import dev.g000sha256.tdl.dto.MessageOriginChat
@@ -42,11 +73,17 @@ import dev.g000sha256.tdl.dto.MessageSelfDestructTypeTimer
 import dev.g000sha256.tdl.dto.MessageSendOptions
 import dev.g000sha256.tdl.dto.MessageSenderChat
 import dev.g000sha256.tdl.dto.MessageSenderUser
+import dev.g000sha256.tdl.dto.MessageSticker
 import dev.g000sha256.tdl.dto.MessageText
 import dev.g000sha256.tdl.dto.MessageVenue
+import dev.g000sha256.tdl.dto.MessageVideo
 import dev.g000sha256.tdl.dto.MessageVideoNote
 import dev.g000sha256.tdl.dto.MessageVoiceNote
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
+import dev.g000sha256.tdl.dto.StickerFormatWebp
+import dev.g000sha256.tdl.dto.StickerSet
+import dev.g000sha256.tdl.dto.StickerTypeRegular
+import dev.g000sha256.tdl.dto.UpdateChatAction
 import dev.g000sha256.tdl.dto.UpdateChatHasScheduledMessages
 import dev.g000sha256.tdl.dto.UpdateChatReadOutbox
 import dev.g000sha256.tdl.dto.UpdateDeleteMessages
@@ -58,7 +95,9 @@ import dev.g000sha256.tdl.dto.UpdateNewMessage
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -86,11 +125,22 @@ class TdlibChatMessagesRepository(
     private val usersCache get() = tdlibManager.usersCache
     private val chatTitlesCache = ConcurrentHashMap<Long, String>()
     private val fileIdToChatIds = ConcurrentHashMap<Int, MutableSet<Long>>()
+    private val stickerFileIds = ConcurrentHashMap.newKeySet<Int>()
+    private val gifFileIds = ConcurrentHashMap.newKeySet<Int>()
+    private val activeObservedChats = ConcurrentHashMap.newKeySet<Long>()
+    private val rawStickerSets = mutableListOf<StickerSet>()
+    private val rawSavedAnimations = mutableListOf<dev.g000sha256.tdl.dto.Animation>()
+    @Volatile
+    private var loadingStickersAndGifs = false
     private val loadingOlderChats = ConcurrentHashMap.newKeySet<Long>()
     private val exhaustedHistoryChats = ConcurrentHashMap.newKeySet<Long>()
 
     private val mappedMessagesByChat = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
     private val mappedScheduledByChat = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
+    private val partnerActivityByChat = MutableStateFlow<Map<Long, String?>>(emptyMap())
+    private val stickerPacksFlow = MutableStateFlow<List<StickerPack>>(emptyList())
+    private val savedGifsFlow = MutableStateFlow<List<GifItem>>(emptyList())
+    private val partnerActivityClearJobs = ConcurrentHashMap<Long, Job>()
     private val timeFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     init {
@@ -104,9 +154,11 @@ class TdlibChatMessagesRepository(
         return mappedMessagesByChat
             .map { map -> map[chatId].orEmpty() }
             .onStart {
+                activeObservedChats.add(chatId)
                 scope.launch { openAndLoadHistory(chatId) }
             }
             .onCompletion {
+                activeObservedChats.remove(chatId)
                 scope.launch { tdlibManager.currentClientOrNull()?.closeChat(chatId) }
             }
     }
@@ -114,6 +166,116 @@ class TdlibChatMessagesRepository(
     override fun observeScheduledMessages(chat: ChatItem): Flow<List<ChatMessage>> {
         val chatId = chat.id.toLongOrNull() ?: return mappedScheduledByChat.map { emptyList() }
         return mappedScheduledByChat.map { map -> map[chatId].orEmpty() }
+    }
+
+    override fun observePartnerActivity(chatId: String): Flow<String?> {
+        val cid = chatId.toLongOrNull() ?: return partnerActivityByChat.map { null }
+        return partnerActivityByChat.map { map -> map[cid] }
+    }
+
+    override fun observeStickerPacks(): Flow<List<StickerPack>> = stickerPacksFlow
+
+    override fun observeSavedGifs(): Flow<List<GifItem>> = savedGifsFlow
+
+    override fun loadStickersAndGifs() {
+        if (loadingStickersAndGifs) return
+        loadingStickersAndGifs = true
+        scope.launch {
+            try {
+                val client = tdlibManager.currentClientOrNull() ?: return@launch
+                val setsRes = client.getInstalledStickerSets(StickerTypeRegular())
+                if (setsRes is TdlResult.Success) {
+                    val loadedSets = mutableListOf<StickerSet>()
+                    setsRes.result.sets.take(8).forEach { info ->
+                        val setRes = client.getStickerSet(info.id)
+                        if (setRes is TdlResult.Success) {
+                            loadedSets += setRes.result
+                        }
+                    }
+                    synchronized(rawStickerSets) {
+                        rawStickerSets.clear()
+                        rawStickerSets.addAll(loadedSets)
+                    }
+                    publishStickerPacks()
+                }
+
+                val animRes = client.getSavedAnimations()
+                if (animRes is TdlResult.Success) {
+                    synchronized(rawSavedAnimations) {
+                        rawSavedAnimations.clear()
+                        rawSavedAnimations.addAll(animRes.result.animations.take(24))
+                    }
+                    publishSavedGifs()
+                }
+            } finally {
+                loadingStickersAndGifs = false
+            }
+        }
+    }
+
+    private fun publishStickerPacks() {
+        val sets = synchronized(rawStickerSets) { rawStickerSets.toList() }
+        val packs = sets.map { set ->
+            val packThumbPath = set.thumbnail?.file?.let { f ->
+                stickerFileIds.add(f.id)
+                tdlibManager.requestFileDownload(f, priority = 14)
+            }
+            val items = set.stickers.take(32).map { s ->
+                val isWebp = s.format is StickerFormatWebp
+                val thumbPath = s.thumbnail?.file?.let { f ->
+                    stickerFileIds.add(f.id)
+                    tdlibManager.requestFileDownload(f, priority = 14)
+                }
+                val filePath = if (isWebp) {
+                    stickerFileIds.add(s.sticker.id)
+                    tdlibManager.requestFileDownload(s.sticker, priority = 14)
+                } else {
+                    thumbPath
+                }
+                StickerItem(
+                    id = s.id,
+                    setId = s.setId,
+                    emoji = s.emoji.ifBlank { "✨" },
+                    width = s.width.takeIf { it > 0 } ?: 512,
+                    height = s.height.takeIf { it > 0 } ?: 512,
+                    fileId = s.sticker.id,
+                    localPath = filePath,
+                    thumbnailPath = thumbPath,
+                    isAnimated = !isWebp
+                )
+            }
+            StickerPack(
+                id = set.id,
+                title = set.title,
+                thumbnailPath = packThumbPath ?: items.firstOrNull()?.thumbnailPath ?: items.firstOrNull()?.localPath,
+                stickers = items
+            )
+        }.filter { it.stickers.isNotEmpty() }
+        stickerPacksFlow.value = packs
+    }
+
+    private fun publishSavedGifs() {
+        val anims = synchronized(rawSavedAnimations) { rawSavedAnimations.toList() }
+        savedGifsFlow.value = anims.map { anim ->
+            val thumbPath = anim.thumbnail?.file?.let { f ->
+                gifFileIds.add(f.id)
+                tdlibManager.requestFileDownload(f, priority = 14)
+            }
+            val mp4Path = if (anim.animation.expectedSize in 1L..8_000_000L) {
+                gifFileIds.add(anim.animation.id)
+                tdlibManager.requestFileDownload(anim.animation, priority = 12)
+            } else {
+                tdlibManager.getCachedLocalFilePath(anim.animation.id)
+            }
+            GifItem(
+                fileId = anim.animation.id,
+                width = anim.width.takeIf { it > 0 } ?: 240,
+                height = anim.height.takeIf { it > 0 } ?: 240,
+                durationSeconds = anim.duration,
+                localPath = mp4Path,
+                thumbnailPath = thumbPath
+            )
+        }
     }
 
     override fun loadOlderMessages(chatId: String) {
@@ -132,7 +294,21 @@ class TdlibChatMessagesRepository(
                     onlyLocal = false
                 )
                 if (res is TdlResult.Success) {
-                    val msgs = res.result.messages.filterNotNull()
+                    var msgs = res.result.messages.filterNotNull()
+                    if (msgs.isEmpty()) {
+                        // Retry once briefly because TDLib may still be syncing remote history chunk
+                        delay(250)
+                        val retry = client.getChatHistory(
+                            chatId = cid,
+                            fromMessageId = oldestId,
+                            offset = 0,
+                            limit = 50,
+                            onlyLocal = false
+                        )
+                        if (retry is TdlResult.Success) {
+                            msgs = retry.result.messages.filterNotNull()
+                        }
+                    }
                     if (msgs.isEmpty()) {
                         exhaustedHistoryChats.add(cid)
                     } else {
@@ -156,28 +332,36 @@ class TdlibChatMessagesRepository(
             lastReadOutboxByChat[chatId] = chatRes.result.lastReadOutboxMessageId
         }
 
-        val firstBatch = client.getChatHistory(
-            chatId = chatId,
-            fromMessageId = 0L,
-            offset = 0,
-            limit = 50,
-            onlyLocal = false
-        )
-        if (firstBatch is TdlResult.Success) {
-            val msgs = firstBatch.result.messages.filterNotNull()
-            storeRawMessages(chatId, msgs)
-            if (msgs.size in 1..15) {
-                val oldestId = msgs.minOf { it.id }
-                val secondBatch = client.getChatHistory(
-                    chatId = chatId,
-                    fromMessageId = oldestId,
-                    offset = 0,
-                    limit = 50,
-                    onlyLocal = false
-                )
-                if (secondBatch is TdlResult.Success) {
-                    storeRawMessages(chatId, secondBatch.result.messages.filterNotNull())
+        // TDLib often returns only locally cached messages (e.g. 1..15) on the first call;
+        // loop until we fill a healthy initial viewport (>= 40 messages) or reach true end.
+        var fromMessageId = 0L
+        var totalFetched = 0
+        var consecutiveEmpty = 0
+        repeat(5) {
+            val res = client.getChatHistory(
+                chatId = chatId,
+                fromMessageId = fromMessageId,
+                offset = 0,
+                limit = 50,
+                onlyLocal = false
+            )
+            if (res !is TdlResult.Success) return@repeat
+            val msgs = res.result.messages.filterNotNull()
+            if (msgs.isEmpty()) {
+                consecutiveEmpty++
+                if (consecutiveEmpty >= 2) {
+                    exhaustedHistoryChats.add(chatId)
+                    return@repeat
                 }
+                delay(180)
+            } else {
+                consecutiveEmpty = 0
+                storeRawMessages(chatId, msgs)
+                totalFetched += msgs.size
+                val minId = msgs.minOf { it.id }
+                if (minId == fromMessageId) return@repeat
+                fromMessageId = minId
+                if (totalFetched >= 40) return@repeat
             }
         }
         refreshScheduledMessages(chatId)
@@ -208,6 +392,16 @@ class TdlibChatMessagesRepository(
                             storeScheduledMessages(msg.chatId, listOf(msg))
                         } else {
                             storeRawMessages(msg.chatId, listOf(msg))
+                            if (!msg.isOutgoing && activeObservedChats.contains(msg.chatId)) {
+                                scope.launch {
+                                    tdlibManager.currentClientOrNull()?.viewMessages(
+                                        msg.chatId,
+                                        longArrayOf(msg.id),
+                                        null,
+                                        true
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -300,6 +494,20 @@ class TdlibChatMessagesRepository(
                         if (file.local.isDownloadingCompleted && file.local.path.isNotBlank()) {
                             val chatIds = fileIdToChatIds[file.id]?.toList().orEmpty()
                             chatIds.forEach { cid -> publishChat(cid) }
+                            if (stickerFileIds.contains(file.id)) publishStickerPacks()
+                            if (gifFileIds.contains(file.id)) publishSavedGifs()
+                        }
+                    }
+
+                    is UpdateChatAction -> {
+                        val label = TdlibMapperUtils.formatChatActionLabel(update.action)
+                        partnerActivityClearJobs.remove(update.chatId)?.cancel()
+                        partnerActivityByChat.update { it + (update.chatId to label) }
+                        if (label != null) {
+                            partnerActivityClearJobs[update.chatId] = scope.launch {
+                                delay(5_000)
+                                partnerActivityByChat.update { it - update.chatId }
+                            }
                         }
                     }
 
@@ -454,6 +662,14 @@ class TdlibChatMessagesRepository(
             null
         }
 
+        val senderAvatarPath = if (!msg.isOutgoing && senderId is MessageSenderUser) {
+            usersCache[senderId.userId]?.profilePhoto?.small?.let { small ->
+                resolveAndDownload(chatId, small, priority = 12)
+            }
+        } else {
+            null
+        }
+
         val scheduledAt = (msg.schedulingState as? MessageSchedulingStateSendAtDate)?.sendDate?.toLong()
         val sendWhenOnline = msg.schedulingState is MessageSchedulingStateSendWhenOnline
 
@@ -469,7 +685,7 @@ class TdlibChatMessagesRepository(
                 TdlibMapperUtils.formatMessageTime(msg.date)
             },
             dateGroup = TdlibMapperUtils.formatDateGroup(msg.date),
-            content = mapContent(chatId, msg.content),
+            content = mapContent(chatId, msg),
             deliveryStatus = deliveryStatus,
             isEdited = msg.editDate > 0,
             isPinned = msg.isPinned,
@@ -479,7 +695,11 @@ class TdlibChatMessagesRepository(
             selfDestructDurationSeconds = msg.selfDestructIn.toInt().coerceAtLeast(0),
             destructAtEpochMillis = destructAtMillis,
             scheduledForEpochSeconds = scheduledAt,
-            scheduleWhenOnline = sendWhenOnline
+            scheduleWhenOnline = sendWhenOnline,
+            senderAvatarPath = senderAvatarPath,
+            mediaAlbumId = msg.mediaAlbumId,
+            isChannelPost = msg.isChannelPost,
+            viewCount = msg.interactionInfo?.viewCount ?: 0
         )
     }
 
@@ -488,9 +708,12 @@ class TdlibChatMessagesRepository(
         return tdlibManager.requestFileDownload(file, priority)
     }
 
-    private fun mapContent(chatId: Long, content: dev.g000sha256.tdl.dto.MessageContent): MessageContent {
-        return when (content) {
-            is MessageText -> MessageContent.Text(content.text.text)
+    private fun mapContent(chatId: Long, msg: Message): MessageContent {
+        return when (val content = msg.content) {
+            is MessageText -> MessageContent.Text(
+                text = content.text.text,
+                entities = TdlibMapperUtils.extractTextEntities(content.text)
+            )
 
             is MessagePhoto -> {
                 val bestSize = content.photo.sizes.lastOrNull()
@@ -500,9 +723,102 @@ class TdlibChatMessagesRepository(
                     caption = content.caption.text,
                     gradientStartHex = 0xFF006494L,
                     gradientEndHex = 0xFF475D92L,
-                    localPath = localPath
+                    localPath = localPath,
+                    minithumbnailBytes = content.photo.minithumbnail?.data
                 )
             }
+
+            is MessageVideo -> {
+                val video = content.video
+                val thumbPath = video.thumbnail?.file?.let { resolveAndDownload(chatId, it, priority = 20) }
+                val videoPath = if (video.video.local.isDownloadingCompleted && video.video.videoSizeOk()) {
+                    video.video.local.path
+                } else if (video.video.expectedSize in 1L..25_000_000L) {
+                    resolveAndDownload(chatId, video.video, priority = 14)
+                } else {
+                    tdlibManager.getCachedLocalFilePath(video.video.id)
+                }
+                MessageContent.Video(
+                    title = video.fileName.ifBlank { "Video" },
+                    caption = content.caption.text,
+                    durationSeconds = video.duration.coerceAtLeast(0),
+                    width = video.width,
+                    height = video.height,
+                    localPath = videoPath,
+                    thumbnailPath = thumbPath,
+                    minithumbnailBytes = video.minithumbnail?.data
+                )
+            }
+
+            is MessageSticker -> {
+                val sticker = content.sticker
+                val isWebp = sticker.format is StickerFormatWebp
+                val thumbPath = sticker.thumbnail?.file?.let { resolveAndDownload(chatId, it, priority = 22) }
+                val stickerPath = if (isWebp) {
+                    resolveAndDownload(chatId, sticker.sticker, priority = 22)
+                } else {
+                    thumbPath
+                }
+                MessageContent.Sticker(
+                    emoji = sticker.emoji.ifBlank { "✨" },
+                    width = sticker.width.takeIf { it > 0 } ?: 180,
+                    height = sticker.height.takeIf { it > 0 } ?: 180,
+                    localPath = stickerPath,
+                    thumbnailPath = thumbPath,
+                    isAnimated = !isWebp
+                )
+            }
+
+            is MessageAnimation -> {
+                val anim = content.animation
+                val thumbPath = anim.thumbnail?.file?.let { resolveAndDownload(chatId, it, priority = 20) }
+                val animPath = if (anim.animation.expectedSize in 1L..12_000_000L) {
+                    resolveAndDownload(chatId, anim.animation, priority = 15)
+                } else {
+                    tdlibManager.getCachedLocalFilePath(anim.animation.id)
+                }
+                MessageContent.Animation(
+                    caption = content.caption.text,
+                    durationSeconds = anim.duration,
+                    width = anim.width,
+                    height = anim.height,
+                    localPath = animPath,
+                    thumbnailPath = thumbPath,
+                    minithumbnailBytes = anim.minithumbnail?.data
+                )
+            }
+
+            is MessageAudio -> {
+                val audio = content.audio
+                val audioPath = if (audio.audio.expectedSize in 1L..25_000_000L) {
+                    resolveAndDownload(chatId, audio.audio, priority = 16)
+                } else {
+                    tdlibManager.getCachedLocalFilePath(audio.audio.id)
+                }
+                MessageContent.Audio(
+                    title = audio.title.ifBlank { audio.fileName.ifBlank { "Audio" } },
+                    performer = audio.performer,
+                    durationSeconds = audio.duration,
+                    fileSize = TdlibMapperUtils.formatFileSize(audio.audio.expectedSize),
+                    localPath = audioPath
+                )
+            }
+
+            is MessageContact -> MessageContent.Contact(
+                name = listOf(content.contact.firstName, content.contact.lastName)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .ifBlank { "Contact" },
+                phoneNumber = content.contact.phoneNumber
+            )
+
+            is MessageCall -> MessageContent.Call(
+                isVideo = content.isVideo,
+                isMissed = content.discardReason is CallDiscardReasonMissed ||
+                    content.discardReason is CallDiscardReasonDeclined,
+                isOutgoing = msg.isOutgoing,
+                durationSeconds = content.duration
+            )
 
             is MessageDocument -> {
                 val docFile = content.document.document
@@ -566,17 +882,24 @@ class TdlibChatMessagesRepository(
 
             is MessageLocation -> MessageContent.Location(
                 placeName = "Shared Location",
-                address = "${String.format(Locale.US, "%.4f", content.location.latitude)}, ${String.format(Locale.US, "%.4f", content.location.longitude)}"
+                address = "${String.format(Locale.US, "%.4f", content.location.latitude)}, ${String.format(Locale.US, "%.4f", content.location.longitude)}",
+                latitude = content.location.latitude,
+                longitude = content.location.longitude
             )
 
             is MessageVenue -> MessageContent.Location(
                 placeName = content.venue.title,
-                address = content.venue.address
+                address = content.venue.address,
+                latitude = content.venue.location.latitude,
+                longitude = content.venue.location.longitude
             )
 
             else -> MessageContent.Text(TdlibMapperUtils.previewText(content))
         }
     }
+
+    private fun dev.g000sha256.tdl.dto.File.videoSizeOk(): Boolean =
+        local.path.isNotBlank() && File(local.path).exists()
 
     override fun sendTextMessage(
         chatId: String,
@@ -736,8 +1059,84 @@ class TdlibChatMessagesRepository(
                 isClosed = false
             )
 
-            is MessageContent.Location -> InputMessageText(
-                text = FormattedText("📍 ${content.placeName} (${content.address})", emptyArray()),
+            is MessageContent.Video -> {
+                val path = content.localPath?.takeIf { File(it).exists() }
+                if (path != null) {
+                    InputMessageVideo(
+                        video = InputVideo(
+                            video = InputFileLocal(path),
+                            thumbnail = null,
+                            cover = null,
+                            startTimestamp = 0,
+                            addedStickerFileIds = intArrayOf(),
+                            duration = content.durationSeconds.coerceAtLeast(0),
+                            width = content.width.coerceAtLeast(0),
+                            height = content.height.coerceAtLeast(0),
+                            supportsStreaming = true
+                        ),
+                        caption = content.caption.takeIf { it.isNotBlank() }?.let {
+                            FormattedText(it, emptyArray())
+                        },
+                        showCaptionAboveMedia = false,
+                        selfDestructType = selfDestructType,
+                        hasSpoiler = false
+                    )
+                } else null
+            }
+
+            is MessageContent.Audio -> {
+                val path = content.localPath?.takeIf { File(it).exists() }
+                if (path != null) {
+                    InputMessageAudio(
+                        audio = InputAudio(
+                            audio = InputFileLocal(path),
+                            albumCoverThumbnail = null,
+                            duration = content.durationSeconds.coerceAtLeast(0),
+                            title = content.title.take(64),
+                            performer = content.performer.take(64)
+                        ),
+                        caption = null
+                    )
+                } else null
+            }
+
+            is MessageContent.Location -> {
+                if (content.latitude != null && content.longitude != null) {
+                    InputMessageLocation(
+                        location = Location(
+                            latitude = content.latitude,
+                            longitude = content.longitude,
+                            horizontalAccuracy = 15.0
+                        )
+                    )
+                } else {
+                    InputMessageText(
+                        text = FormattedText("📍 ${content.placeName} (${content.address})", emptyArray()),
+                        linkPreviewOptions = null,
+                        clearDraft = true
+                    )
+                }
+            }
+
+            is MessageContent.Contact -> {
+                val parts = content.name.trim().split(" ", limit = 2)
+                val first = parts.firstOrNull().orEmpty().ifBlank { content.name }.take(64)
+                val last = parts.getOrNull(1).orEmpty().take(64)
+                InputMessageContact(
+                    contact = Contact(
+                        phoneNumber = content.phoneNumber,
+                        firstName = first,
+                        lastName = last,
+                        vcard = "",
+                        userId = 0L
+                    )
+                )
+            }
+
+            is MessageContent.Sticker,
+            is MessageContent.Animation,
+            is MessageContent.Call -> InputMessageText(
+                text = FormattedText(optimistic.previewSnippet(), emptyArray()),
                 linkPreviewOptions = null,
                 clearDraft = true
             )
@@ -754,6 +1153,160 @@ class TdlibChatMessagesRepository(
             )
         }
         return optimistic
+    }
+
+    override fun sendStickerMessage(
+        chatId: String,
+        sticker: StickerItem,
+        replyTo: ReplyPreview?,
+        selfDestructSeconds: Int
+    ): ChatMessage {
+        val content = MessageContent.Sticker(
+            emoji = sticker.emoji,
+            width = sticker.width,
+            height = sticker.height,
+            localPath = sticker.localPath,
+            thumbnailPath = sticker.thumbnailPath,
+            isAnimated = sticker.isAnimated
+        )
+        val optimistic = optimisticMessage(
+            chatId = chatId,
+            content = content,
+            replyTo = replyTo
+        )
+        val inputFile = when {
+            sticker.fileId > 0 -> InputFileId(sticker.fileId)
+            !sticker.localPath.isNullOrBlank() && File(sticker.localPath).exists() -> InputFileLocal(sticker.localPath)
+            else -> null
+        }
+        if (inputFile != null) {
+            sendInputContent(
+                chatId = chatId,
+                inputContent = InputMessageSticker(
+                    sticker = InputSticker(
+                        sticker = inputFile,
+                        thumbnail = null,
+                        width = sticker.width,
+                        height = sticker.height
+                    ),
+                    emoji = sticker.emoji
+                ),
+                replyTo = replyTo,
+                isSilent = false
+            )
+        }
+        return optimistic
+    }
+
+    override fun sendGifMessage(
+        chatId: String,
+        gif: GifItem,
+        replyTo: ReplyPreview?,
+        selfDestructSeconds: Int
+    ): ChatMessage {
+        val content = MessageContent.Animation(
+            durationSeconds = gif.durationSeconds,
+            width = gif.width,
+            height = gif.height,
+            localPath = gif.localPath,
+            thumbnailPath = gif.thumbnailPath
+        )
+        val optimistic = optimisticMessage(
+            chatId = chatId,
+            content = content,
+            replyTo = replyTo
+        )
+        val inputFile = when {
+            gif.fileId > 0 -> InputFileId(gif.fileId)
+            !gif.localPath.isNullOrBlank() && File(gif.localPath).exists() -> InputFileLocal(gif.localPath)
+            else -> null
+        }
+        if (inputFile != null) {
+            sendInputContent(
+                chatId = chatId,
+                inputContent = InputMessageAnimation(
+                    animation = InputAnimation(
+                        animation = inputFile,
+                        thumbnail = null,
+                        addedStickerFileIds = intArrayOf(),
+                        duration = gif.durationSeconds,
+                        width = gif.width,
+                        height = gif.height
+                    ),
+                    caption = null,
+                    showCaptionAboveMedia = false,
+                    hasSpoiler = false
+                ),
+                replyTo = replyTo,
+                isSilent = false
+            )
+        }
+        return optimistic
+    }
+
+    override fun sendChatAction(chatId: String, actionType: ChatOutgoingAction) {
+        val cid = chatId.toLongOrNull() ?: return
+        val action = when (actionType) {
+            ChatOutgoingAction.TYPING -> ChatActionTyping()
+            ChatOutgoingAction.RECORDING_VOICE -> ChatActionRecordingVoiceNote()
+            ChatOutgoingAction.RECORDING_VIDEO -> ChatActionRecordingVideoNote()
+            ChatOutgoingAction.UPLOADING_PHOTO -> ChatActionUploadingPhoto(0)
+            ChatOutgoingAction.CHOOSING_STICKER -> ChatActionChoosingSticker()
+            ChatOutgoingAction.CANCEL -> ChatActionCancel()
+        }
+        scope.launch {
+            tdlibManager.currentClientOrNull()?.sendChatAction(
+                chatId = cid,
+                topicId = null,
+                businessConnectionId = "",
+                action = action
+            )
+        }
+    }
+
+    override fun saveDraft(chatId: String, draftText: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val trimmed = draftText.trim()
+        scope.launch {
+            val draft = if (trimmed.isEmpty()) {
+                null
+            } else {
+                DraftMessage(
+                    replyTo = null,
+                    date = (System.currentTimeMillis() / 1000L).toInt(),
+                    content = DraftMessageContentText(
+                        text = FormattedText(draftText, emptyArray()),
+                        linkPreviewOptions = null
+                    ),
+                    effectId = 0L,
+                    suggestedPostInfo = null
+                )
+            }
+            tdlibManager.currentClientOrNull()?.setChatDraftMessage(
+                chatId = cid,
+                topicId = null,
+                draftMessage = draft
+            )
+        }
+    }
+
+    override fun downloadMessageMedia(chatId: String, messageId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val mid = messageId.toLongOrNull() ?: return
+        val raw = rawMessagesByChat[cid]?.let { bucket -> synchronized(bucket) { bucket[mid] } } ?: return
+        val file = when (val c = raw.content) {
+            is MessageDocument -> c.document.document
+            is MessageVideo -> c.video.video
+            is MessageAudio -> c.audio.audio
+            is MessageAnimation -> c.animation.animation
+            is MessageVoiceNote -> c.voiceNote.voice
+            is MessageVideoNote -> c.videoNote.video
+            else -> null
+        } ?: return
+        val path = resolveAndDownload(cid, file, priority = 26)
+        if (!path.isNullOrBlank()) {
+            publishChat(cid)
+        }
     }
 
     override fun forwardMessage(
@@ -944,6 +1497,10 @@ class TdlibChatMessagesRepository(
     }
 
     override fun deleteMessages(chatId: String, messageIds: Set<String>) {
+        deleteMessages(chatId, messageIds, revokeForAll = true)
+    }
+
+    override fun deleteMessages(chatId: String, messageIds: Set<String>, revokeForAll: Boolean) {
         val cid = chatId.toLongOrNull() ?: return
         val ids = messageIds.mapNotNull { it.toLongOrNull() }.toLongArray()
         if (ids.isEmpty()) return
@@ -951,7 +1508,7 @@ class TdlibChatMessagesRepository(
             tdlibManager.currentClientOrNull()?.deleteMessages(
                 chatId = cid,
                 messageIds = ids,
-                revoke = true
+                revoke = revokeForAll
             )
         }
     }
