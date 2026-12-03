@@ -18,7 +18,6 @@ interface AppUpdateRepository {
         destinationFile: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File>
-    fun buildDemoRelease(currentVersion: String): AppReleaseInfo
 }
 
 class GitHubReleaseRepository : AppUpdateRepository {
@@ -91,8 +90,7 @@ class GitHubReleaseRepository : AppUpdateRepository {
                     apkDownloadUrl = apkUrl,
                     apkFileName = apkName,
                     apkSizeBytes = apkSize,
-                    htmlUrl = htmlUrl,
-                    isSimulated = false
+                    htmlUrl = htmlUrl
                 )
 
                 if (VersionComparator.isRemoteNewer(versionName, currentVersion)) {
@@ -155,35 +153,6 @@ class GitHubReleaseRepository : AppUpdateRepository {
         } finally {
             connection?.disconnect()
         }
-    }
-
-    override fun buildDemoRelease(currentVersion: String): AppReleaseInfo {
-        val parts = VersionComparator.normalize(currentVersion)
-            .split(".")
-            .mapNotNull { it.toIntOrNull() }
-        val major = parts.getOrElse(0) { 1 }
-        val minor = parts.getOrElse(1) { 0 } + 1
-        val nextVersion = "$major.$minor.0"
-
-        return AppReleaseInfo(
-            tagName = "v$nextVersion",
-            versionName = nextVersion,
-            releaseTitle = "Lavishly v$nextVersion — Secret Chats & Expressive Calls",
-            changelog = """
-                ## What's New
-                - End-to-End Secret Chats with 16x16 visual encryption identicon
-                - Self-destruct message timers (5s to 1m) with live burn countdown
-                - FLAG_SECURE screen guard & forwarding restrictions
-                - Expressive Material 3 Voice & Video Call stage with draggable PiP
-                - GitHub Releases in-app updater (IamSoumitDas/Lavishly)
-            """.trimIndent(),
-            publishedAt = "Preview Release",
-            apkDownloadUrl = "https://github.com/IamSoumitDas/Lavishly/releases/latest",
-            apkFileName = "Lavishly-v$nextVersion-release.apk",
-            apkSizeBytes = 18_400_000L,
-            htmlUrl = AppReleaseInfo.GITHUB_RELEASES_PAGE,
-            isSimulated = true
-        )
     }
 
     private fun openFollowingRedirects(startUrl: String): HttpURLConnection {

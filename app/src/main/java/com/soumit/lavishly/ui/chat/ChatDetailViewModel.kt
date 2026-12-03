@@ -7,7 +7,6 @@ import com.soumit.lavishly.data.chat.ChatMessagesRepository
 import com.soumit.lavishly.data.chat.MessageContent
 import com.soumit.lavishly.data.chat.PollOption
 import com.soumit.lavishly.data.chat.ReplyPreview
-import com.soumit.lavishly.data.chat.SimulatedChatMessagesRepository
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
@@ -94,7 +93,7 @@ private data class ChatDetailInteraction(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatDetailViewModel(
-    private val messagesRepository: ChatMessagesRepository = SimulatedChatMessagesRepository()
+    private val messagesRepository: ChatMessagesRepository
 ) : ViewModel() {
 
     private val activeChatFlow = MutableStateFlow<ChatItem?>(null)
@@ -103,7 +102,6 @@ class ChatDetailViewModel(
 
     private var recordingJob: Job? = null
     private var voicePlaybackJob: Job? = null
-    private var replySimulationJob: Job? = null
     private var highlightJob: Job? = null
     private var selfDestructMonitorJob: Job? = null
 
@@ -179,7 +177,6 @@ class ChatDetailViewModel(
         if (isNewChat) {
             stopVoicePlayback()
             cancelVoiceRecording()
-            replySimulationJob?.cancel()
             interaction.value = ChatDetailInteraction()
         }
         startSelfDestructMonitor()
@@ -289,7 +286,6 @@ class ChatDetailViewModel(
             true,
             sent.deliveryStatus
         )
-        maybeSimulatePartnerReply(chat, text)
     }
 
     fun sendSticker(stickerEmoji: String, label: String) {
@@ -304,44 +300,6 @@ class ChatDetailViewModel(
             selfDestructSeconds = activeTimerSeconds(chat)
         )
         interaction.update { it.copy(replyingToId = null) }
-        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
-    }
-
-    fun sendPhotoAttachment(title: String, caption: String, startHex: Long, endHex: Long) {
-        val chat = activeChatFlow.value ?: return
-        val replyTarget = uiState.value.replyingTo?.let { target ->
-            ReplyPreview(target.id, target.senderName, target.previewSnippet())
-        }
-        val sent = messagesRepository.sendContentMessage(
-            chatId = chat.id,
-            content = MessageContent.Photo(title, caption, startHex, endHex),
-            replyTo = replyTarget,
-            selfDestructSeconds = activeTimerSeconds(chat)
-        )
-        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
-        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
-        maybeSimulatePartnerReply(chat, "photo")
-    }
-
-    fun sendDocumentAttachment(fileName: String, fileSize: String, mimeLabel: String) {
-        val chat = activeChatFlow.value ?: return
-        val sent = messagesRepository.sendContentMessage(
-            chatId = chat.id,
-            content = MessageContent.Document(fileName, fileSize, mimeLabel),
-            selfDestructSeconds = activeTimerSeconds(chat)
-        )
-        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
-        onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
-    }
-
-    fun sendLocationAttachment(placeName: String, address: String) {
-        val chat = activeChatFlow.value ?: return
-        val sent = messagesRepository.sendContentMessage(
-            chatId = chat.id,
-            content = MessageContent.Location(placeName, address),
-            selfDestructSeconds = activeTimerSeconds(chat)
-        )
-        interaction.update { it.copy(isAttachmentSheetOpen = false, replyingToId = null) }
         onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
     }
 
@@ -403,7 +361,6 @@ class ChatDetailViewModel(
             selfDestructSeconds = activeTimerSeconds(chat)
         )
         onChatSummaryChanged?.invoke(chat.id, sent.previewSnippet(), sent.timestamp, true, sent.deliveryStatus)
-        maybeSimulatePartnerReply(chat, "voice note")
     }
 
     fun toggleVoicePlayback(message: ChatMessage) {
@@ -689,14 +646,6 @@ class ChatDetailViewModel(
         interaction.update { it.copy(isEncryptionKeySheetOpen = false) }
     }
 
-    fun triggerScreenshotAlertPreview() {
-        interaction.update {
-            it.copy(
-                screenshotAlertBanner = "Screenshot attempt blocked by FLAG_SECURE & logged"
-            )
-        }
-    }
-
     fun dismissScreenshotAlert() {
         interaction.update { it.copy(screenshotAlertBanner = null) }
     }
@@ -713,41 +662,6 @@ class ChatDetailViewModel(
                 last.timestamp,
                 last.isFromMe,
                 last.deliveryStatus
-            )
-        }
-    }
-
-    private fun maybeSimulatePartnerReply(chat: ChatItem, userPrompt: String) {
-        if (!messagesRepository.supportsSimulatedReplies) return
-        if (chat.chatType == ChatType.SAVED_MESSAGES || chat.chatType == ChatType.CHANNEL) return
-        replySimulationJob?.cancel()
-        replySimulationJob = viewModelScope.launch {
-            delay(650.milliseconds)
-            interaction.update { it.copy(isPartnerTyping = true) }
-            delay(1300.milliseconds)
-            val replyText = when {
-                chat.chatType == ChatType.SECRET -> "E2E reply received! Burn timer: ${if (chat.selfDestructSeconds > 0) "${chat.selfDestructSeconds}s" else "Off"}."
-                chat.chatType == ChatType.BOT -> "Bot command received: \"$userPrompt\" ✅"
-                userPrompt.equals("photo", ignoreCase = true) -> "Love how crisp that looks in Material You!"
-                userPrompt.equals("voice note", ignoreCase = true) -> "Got your voice note — listening right now!"
-                userPrompt.contains("?") -> "Good question! Everything in Lavishly is feeling super smooth."
-                else -> "Got it! Loving these Expressive M3 bubbles."
-            }
-            val senderName = if (chat.chatType == ChatType.GROUP) "Maya Lin" else chat.title
-            val reply = messagesRepository.receiveSimulatedReply(
-                chatId = chat.id,
-                senderName = senderName,
-                senderColorHex = chat.avatarColorHex,
-                text = replyText,
-                selfDestructSeconds = activeTimerSeconds(chat)
-            )
-            interaction.update { it.copy(isPartnerTyping = false) }
-            onChatSummaryChanged?.invoke(
-                chat.id,
-                reply.previewSnippet(),
-                reply.timestamp,
-                false,
-                MessageDeliveryStatus.NONE
             )
         }
     }

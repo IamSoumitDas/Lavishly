@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -46,7 +45,6 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,7 +84,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.soumit.lavishly.data.chat.ChatMessage
 import com.soumit.lavishly.data.chat.MessageContent
-import com.soumit.lavishly.data.chat.SimulatedChatMessagesRepository
 import com.soumit.lavishly.data.chats.ChatItem
 import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
@@ -116,8 +113,6 @@ fun ChatDetailRoute(
     onToggleMuteChat: (String) -> Unit,
     onChatSummaryUpdated: (String, String, String, Boolean, MessageDeliveryStatus) -> Unit,
     onSelfDestructTimerChanged: (String, Int) -> Unit = { _, _ -> },
-    onStartVoiceCall: () -> Unit = {},
-    onStartVideoCall: () -> Unit = {},
     messageFontSizeSp: Int = 16,
     bubbleCornerRadiusDp: Int = 22,
     viewModel: ChatDetailViewModel = viewModel()
@@ -158,9 +153,6 @@ fun ChatDetailRoute(
         onClearReplyOrEdit = viewModel::clearReplyOrEdit,
         onAppendEmoji = viewModel::appendEmojiToDraft,
         onSendSticker = viewModel::sendSticker,
-        onSendPhoto = viewModel::sendPhotoAttachment,
-        onSendDocument = viewModel::sendDocumentAttachment,
-        onSendLocation = viewModel::sendLocationAttachment,
         onOpenPollCreator = viewModel::openPollCreator,
         onDismissPollCreator = viewModel::dismissPollCreator,
         onCreatePoll = viewModel::createAndSendPoll,
@@ -204,10 +196,7 @@ fun ChatDetailRoute(
         onSelectSelfDestructTimer = viewModel::setSelfDestructTimer,
         onOpenEncryptionKeySheet = viewModel::openEncryptionKeySheet,
         onDismissEncryptionKeySheet = viewModel::dismissEncryptionKeySheet,
-        onTriggerScreenshotAlert = viewModel::triggerScreenshotAlertPreview,
         onDismissScreenshotAlert = viewModel::dismissScreenshotAlert,
-        onStartVoiceCall = onStartVoiceCall,
-        onStartVideoCall = onStartVideoCall,
         onShowSnackbar = viewModel::showSnackbar,
         onClearSnackbar = viewModel::clearSnackbar
     )
@@ -232,9 +221,6 @@ fun ChatDetailScreen(
     onClearReplyOrEdit: () -> Unit,
     onAppendEmoji: (String) -> Unit,
     onSendSticker: (String, String) -> Unit,
-    onSendPhoto: (String, String, Long, Long) -> Unit,
-    onSendDocument: (String, String, String) -> Unit,
-    onSendLocation: (String, String) -> Unit,
     onOpenPollCreator: () -> Unit,
     onDismissPollCreator: () -> Unit,
     onCreatePoll: (String, List<String>, Boolean) -> Unit,
@@ -272,10 +258,7 @@ fun ChatDetailScreen(
     onSelectSelfDestructTimer: (Int) -> Unit = {},
     onOpenEncryptionKeySheet: () -> Unit = {},
     onDismissEncryptionKeySheet: () -> Unit = {},
-    onTriggerScreenshotAlert: () -> Unit = {},
     onDismissScreenshotAlert: () -> Unit = {},
-    onStartVoiceCall: () -> Unit = {},
-    onStartVideoCall: () -> Unit = {},
     onShowSnackbar: (String) -> Unit,
     onClearSnackbar: () -> Unit,
     messageFontSizeSp: Int = 16,
@@ -392,8 +375,6 @@ fun ChatDetailScreen(
                             isPartnerTyping = uiState.isPartnerTyping,
                             onBack = onBack,
                             onTitleClick = onOpenChatInfo,
-                            onVoiceCall = onStartVoiceCall,
-                            onVideoCall = onStartVideoCall,
                             onSearchClick = onOpenSearch,
                             onToggleMute = onToggleMute,
                             onOpenSelfDestruct = onOpenSelfDestructPicker,
@@ -580,9 +561,6 @@ fun ChatDetailScreen(
     if (uiState.isAttachmentSheetOpen) {
         AttachmentPickerSheet(
             onDismiss = onDismissAttachments,
-            onSendPhoto = onSendPhoto,
-            onSendDocument = onSendDocument,
-            onSendLocation = onSendLocation,
             onOpenPollCreator = onOpenPollCreator
         )
     }
@@ -654,7 +632,6 @@ fun ChatDetailScreen(
         EncryptionKeyIdenticonSheet(
             peerName = chat.title,
             keyHex = chat.encryptionKeyHex ?: defaultKeyHexForChat(chat.id),
-            onSimulateScreenshotAttempt = onTriggerScreenshotAlert,
             onDismiss = onDismissEncryptionKeySheet
         )
     }
@@ -667,8 +644,6 @@ private fun ChatDetailTopBar(
     isPartnerTyping: Boolean,
     onBack: () -> Unit,
     onTitleClick: () -> Unit,
-    onVoiceCall: () -> Unit,
-    onVideoCall: () -> Unit,
     onSearchClick: () -> Unit,
     onToggleMute: () -> Unit,
     onOpenSelfDestruct: () -> Unit,
@@ -681,8 +656,8 @@ private fun ChatDetailTopBar(
         isPartnerTyping || chat.isTyping -> "typing..."
         chat.chatType == ChatType.SECRET -> "secret chat • encrypted"
         chat.chatType == ChatType.SAVED_MESSAGES -> "cloud storage"
-        chat.chatType == ChatType.CHANNEL -> "official channel"
-        chat.chatType == ChatType.GROUP -> "128 members, 14 online"
+        chat.chatType == ChatType.CHANNEL -> "channel"
+        chat.chatType == ChatType.GROUP -> "group"
         chat.chatType == ChatType.BOT -> "bot"
         chat.isOnline -> "online"
         else -> "last seen recently"
@@ -774,14 +749,6 @@ private fun ChatDetailTopBar(
             }
         },
         actions = {
-            if (chat.chatType == ChatType.PRIVATE || chat.chatType == ChatType.SECRET) {
-                IconButton(onClick = onVoiceCall) {
-                    Icon(Icons.Rounded.Call, contentDescription = "Voice call")
-                }
-                IconButton(onClick = onVideoCall) {
-                    Icon(Icons.Rounded.Videocam, contentDescription = "Video call")
-                }
-            }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
@@ -1009,22 +976,41 @@ private fun PinnedMessageBanner(
 @Composable
 private fun ChatDetailScreenPreview() {
     val chat = ChatItem(
-        id = "maya",
-        title = "Maya Lin",
-        lastMessage = "Just pushed the adaptive Compose layout PR!",
+        id = "1",
+        title = "Alex Morgan",
+        lastMessage = "See you soon!",
         timestamp = "10:38",
         isOnline = true,
         avatarColorHex = 0xFF006B5EL
     )
-    val repo = remember { SimulatedChatMessagesRepository() }
-    val messages = remember { repo.snapshotForPreview(chat.id) }
+    val messages = listOf(
+        ChatMessage(
+            id = "m1",
+            chatId = "1",
+            senderName = "Alex Morgan",
+            senderColorHex = 0xFF006B5EL,
+            isFromMe = false,
+            timestamp = "10:37",
+            dateGroup = "Today",
+            content = MessageContent.Text("Hey! Ready for the release?")
+        ),
+        ChatMessage(
+            id = "m2",
+            chatId = "1",
+            senderName = "You",
+            senderColorHex = 0xFF006494L,
+            isFromMe = true,
+            timestamp = "10:38",
+            dateGroup = "Today",
+            content = MessageContent.Text("See you soon!")
+        )
+    )
 
     LavishlyTheme(dynamicColor = false) {
         ChatDetailScreen(
             uiState = ChatDetailUiState(
                 chat = chat,
-                messages = messages,
-                pinnedMessage = messages.firstOrNull { it.isPinned }
+                messages = messages
             ),
             chat = chat,
             forwardTargets = emptyList(),
@@ -1041,9 +1027,6 @@ private fun ChatDetailScreenPreview() {
             onClearReplyOrEdit = {},
             onAppendEmoji = {},
             onSendSticker = { _, _ -> },
-            onSendPhoto = { _, _, _, _ -> },
-            onSendDocument = { _, _, _ -> },
-            onSendLocation = { _, _ -> },
             onOpenPollCreator = {},
             onDismissPollCreator = {},
             onCreatePoll = { _, _, _ -> },

@@ -64,7 +64,7 @@ enum class PasscodeMode {
 @Composable
 fun PasscodeLockScreen(
     mode: PasscodeMode,
-    expectedPin: String = "1234",
+    expectedPin: String = "",
     biometricEnabled: Boolean = true,
     onUnlocked: () -> Unit = {},
     onPinCreated: (String) -> Unit = {},
@@ -126,7 +126,7 @@ fun PasscodeLockScreen(
         PasscodeMode.CREATE -> if (firstStepPin == null) "Set a Passcode" else "Confirm Passcode"
     }
     val subtitle = when (mode) {
-        PasscodeMode.UNLOCK -> "Enter your 4-digit passcode (default: $expectedPin)"
+        PasscodeMode.UNLOCK -> "Enter your 4-digit passcode"
         PasscodeMode.CREATE -> if (firstStepPin == null) {
             "Choose a 4-digit PIN to protect your chats"
         } else {

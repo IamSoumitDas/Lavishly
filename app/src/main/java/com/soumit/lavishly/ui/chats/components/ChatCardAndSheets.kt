@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.MarkChatUnread
@@ -640,8 +639,6 @@ private fun SheetActionRow(
 fun ComposeNewChatSheet(
     contacts: List<ContactItem>,
     onDismiss: () -> Unit,
-    onNewGroupClick: () -> Unit,
-    onNewChannelClick: () -> Unit,
     onNewSecretChatClick: () -> Unit,
     onContactSelected: (ContactItem) -> Unit
 ) {
@@ -666,29 +663,12 @@ fun ComposeNewChatSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ComposeShortcutPill(
-                    icon = Icons.Rounded.GroupAdd,
-                    label = "New Group",
-                    onClick = onNewGroupClick,
-                    modifier = Modifier.weight(1f)
-                )
-                ComposeShortcutPill(
-                    icon = Icons.Rounded.Lock,
-                    label = "Secret Chat",
-                    onClick = onNewSecretChatClick,
-                    modifier = Modifier.weight(1f)
-                )
-                ComposeShortcutPill(
-                    icon = Icons.Rounded.Campaign,
-                    label = "Channel",
-                    onClick = onNewChannelClick,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            ComposeShortcutPill(
+                icon = Icons.Rounded.Lock,
+                label = "New Secret Chat",
+                onClick = onNewSecretChatClick,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Text(
                 text = "Contacts",

@@ -8,7 +8,6 @@ import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.ChatsRepository
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
-import com.soumit.lavishly.data.chats.SimulatedChatsRepository
 import com.soumit.lavishly.data.chats.StoryItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,8 +23,6 @@ enum class HomeTab {
 
 enum class DrawerDestination {
     CONTACTS,
-    CALLS,
-    NEW_GROUP,
     NEW_SECRET_CHAT
 }
 
@@ -61,7 +58,7 @@ private data class ChatsInteractionState(
 )
 
 class ChatsViewModel(
-    private val repository: ChatsRepository = SimulatedChatsRepository()
+    private val repository: ChatsRepository
 ) : ViewModel() {
 
     private val interaction = MutableStateFlow(ChatsInteractionState())

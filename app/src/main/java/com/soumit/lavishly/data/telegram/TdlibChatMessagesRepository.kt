@@ -56,8 +56,6 @@ class TdlibChatMessagesRepository(
     private val tdlibManager: TdlibClientManager
 ) : ChatMessagesRepository {
 
-    override val supportsSimulatedReplies: Boolean = false
-
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
     )
@@ -464,24 +462,6 @@ class TdlibChatMessagesRepository(
             is MessageContent.Location -> "📍 ${content.placeName} (${content.address})"
         }
         return sendTextMessage(chatId, summary, replyTo, isSilent = false, selfDestructSeconds = selfDestructSeconds)
-    }
-
-    override fun receiveSimulatedReply(
-        chatId: String,
-        senderName: String,
-        senderColorHex: Long,
-        text: String,
-        selfDestructSeconds: Int
-    ): ChatMessage {
-        return ChatMessage(
-            id = "noop_${System.nanoTime()}",
-            chatId = chatId,
-            senderName = senderName,
-            senderColorHex = senderColorHex,
-            isFromMe = false,
-            timestamp = timeFormatter.format(Date()),
-            content = MessageContent.Text(text)
-        )
     }
 
     override fun editMessage(chatId: String, messageId: String, newText: String) {

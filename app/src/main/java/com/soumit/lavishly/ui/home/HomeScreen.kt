@@ -22,21 +22,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallMade
-import androidx.compose.material.icons.automirrored.rounded.CallMissed
-import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
@@ -53,7 +48,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -73,11 +67,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.soumit.lavishly.data.calls.CallDirection
-import com.soumit.lavishly.data.calls.CallLogEntry
 import com.soumit.lavishly.data.chats.ChatFolder
 import com.soumit.lavishly.data.chats.ChatItem
-import com.soumit.lavishly.data.chats.SimulatedChatsRepository
 import com.soumit.lavishly.data.updater.AppReleaseInfo
 import com.soumit.lavishly.ui.chats.ChatsUiState
 import com.soumit.lavishly.ui.chats.ChatsViewModel
@@ -105,8 +96,6 @@ fun HomeRoute(
     onToggleDarkTheme: () -> Unit,
     onOpenChat: (ChatItem) -> Unit,
     onSignOut: () -> Unit,
-    callLogs: List<CallLogEntry> = emptyList(),
-    onRedialCall: (CallLogEntry, Boolean) -> Unit = { _, _ -> },
     availableUpdate: AppReleaseInfo? = null,
     onOpenUpdater: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
@@ -122,8 +111,6 @@ fun HomeRoute(
         userAvatarColorHex = userAvatarColorHex,
         isDarkTheme = isDarkTheme,
         onToggleDarkTheme = onToggleDarkTheme,
-        callLogs = callLogs,
-        onRedialCall = onRedialCall,
         availableUpdate = availableUpdate,
         onOpenUpdater = onOpenUpdater,
         onDismissUpdateBanner = onDismissUpdateBanner,
@@ -165,7 +152,6 @@ fun HomeRoute(
         onOpenDrawerDestination = viewModel::openDrawerDestination,
         onDismissDrawerDestination = viewModel::dismissDrawerDestination,
         onStatusMessageShown = viewModel::clearStatusMessage,
-        onShowStatusMessage = viewModel::showStatusMessage,
         onSignOut = onSignOut,
         settingsContent = {
             settingsContent(
@@ -209,10 +195,7 @@ fun HomeScreen(
     onOpenDrawerDestination: (DrawerDestination) -> Unit,
     onDismissDrawerDestination: () -> Unit,
     onStatusMessageShown: () -> Unit,
-    onShowStatusMessage: (String) -> Unit,
     onSignOut: () -> Unit,
-    callLogs: List<CallLogEntry> = emptyList(),
-    onRedialCall: (CallLogEntry, Boolean) -> Unit = { _, _ -> },
     availableUpdate: AppReleaseInfo? = null,
     onOpenUpdater: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
@@ -228,7 +211,7 @@ fun HomeScreen(
             .filter { it.isNotBlank() }
             .take(2)
             .joinToString("") { it.first().uppercaseChar().toString() }
-            .ifEmpty { "S" }
+            .ifEmpty { "U" }
     }
 
     LaunchedEffect(uiState.statusBannerMessage) {
@@ -248,17 +231,13 @@ fun HomeScreen(
                 isDarkTheme = isDarkTheme,
                 archivedCount = uiState.archivedChats.size,
                 onToggleDarkTheme = onToggleDarkTheme,
-                onNewGroup = {
+                onNewSecretChat = {
                     scope.launch { drawerState.close() }
-                    onOpenDrawerDestination(DrawerDestination.NEW_GROUP)
+                    onOpenDrawerDestination(DrawerDestination.NEW_SECRET_CHAT)
                 },
                 onContacts = {
                     scope.launch { drawerState.close() }
                     onOpenDrawerDestination(DrawerDestination.CONTACTS)
-                },
-                onCalls = {
-                    scope.launch { drawerState.close() }
-                    onOpenDrawerDestination(DrawerDestination.CALLS)
                 },
                 onSavedMessages = {
                     scope.launch { drawerState.close() }
@@ -403,14 +382,6 @@ fun HomeScreen(
         ComposeNewChatSheet(
             contacts = uiState.contacts,
             onDismiss = onDismissCompose,
-            onNewGroupClick = {
-                onDismissCompose()
-                onOpenDrawerDestination(DrawerDestination.NEW_GROUP)
-            },
-            onNewChannelClick = {
-                onDismissCompose()
-                onShowStatusMessage("New Channel flow coming soon")
-            },
             onNewSecretChatClick = {
                 onDismissCompose()
                 onOpenDrawerDestination(DrawerDestination.NEW_SECRET_CHAT)
@@ -427,11 +398,8 @@ fun HomeScreen(
             DrawerDestinationSheetContent(
                 destination = destination,
                 contacts = uiState.contacts,
-                callLogs = callLogs,
                 onSelectContact = onSelectContact,
-                onSelectSecretContact = onSelectSecretContact,
-                onRedialCall = onRedialCall,
-                onClose = onDismissDrawerDestination
+                onSelectSecretContact = onSelectSecretContact
             )
         }
     }
@@ -480,7 +448,7 @@ private fun ChatsHomeContent(
             }
         }
 
-        if (uiState.searchQuery.isBlank()) {
+        if (uiState.searchQuery.isBlank() && uiState.stories.isNotEmpty()) {
             item(key = "stories_strip") {
                 StoriesStrip(
                     stories = uiState.stories,
@@ -557,9 +525,8 @@ private fun LavishlyDrawerSheet(
     isDarkTheme: Boolean,
     archivedCount: Int,
     onToggleDarkTheme: () -> Unit,
-    onNewGroup: () -> Unit,
+    onNewSecretChat: () -> Unit,
     onContacts: () -> Unit,
-    onCalls: () -> Unit,
     onSavedMessages: () -> Unit,
     onArchivedChats: () -> Unit,
     onSettings: () -> Unit,
@@ -609,15 +576,17 @@ private fun LavishlyDrawerSheet(
 
                 Column {
                     Text(
-                        text = userDisplayName,
+                        text = userDisplayName.ifBlank { "Telegram Account" },
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Text(
-                        text = userPhoneNumber,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                    )
+                    if (userPhoneNumber.isNotBlank()) {
+                        Text(
+                            text = userPhoneNumber,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
                 }
             }
         }
@@ -627,10 +596,10 @@ private fun LavishlyDrawerSheet(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             NavigationDrawerItem(
-                label = { Text("New Group") },
-                icon = { Icon(Icons.Rounded.GroupAdd, contentDescription = null) },
+                label = { Text("New Secret Chat") },
+                icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                 selected = false,
-                onClick = onNewGroup,
+                onClick = onNewSecretChat,
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
@@ -638,13 +607,6 @@ private fun LavishlyDrawerSheet(
                 icon = { Icon(Icons.Rounded.Contacts, contentDescription = null) },
                 selected = false,
                 onClick = onContacts,
-                shape = RoundedCornerShape(16.dp)
-            )
-            NavigationDrawerItem(
-                label = { Text("Calls") },
-                icon = { Icon(Icons.Rounded.Call, contentDescription = null) },
-                selected = false,
-                onClick = onCalls,
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
@@ -693,11 +655,8 @@ private fun LavishlyDrawerSheet(
 private fun DrawerDestinationSheetContent(
     destination: DrawerDestination,
     contacts: List<com.soumit.lavishly.data.chats.ContactItem>,
-    callLogs: List<CallLogEntry>,
     onSelectContact: (com.soumit.lavishly.data.chats.ContactItem) -> Unit,
-    onSelectSecretContact: (com.soumit.lavishly.data.chats.ContactItem) -> Unit,
-    onRedialCall: (CallLogEntry, Boolean) -> Unit,
-    onClose: () -> Unit
+    onSelectSecretContact: (com.soumit.lavishly.data.chats.ContactItem) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -712,190 +671,39 @@ private fun DrawerDestinationSheetContent(
                     text = "Contacts",
                     style = MaterialTheme.typography.titleLarge
                 )
-                contacts.forEach { contact ->
-                    Surface(
-                        onClick = { onSelectContact(contact) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(42.dp),
-                                shape = CircleShape,
-                                color = Color(contact.avatarColorHex)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(contact.initials, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Column {
-                                Text(contact.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                Text(contact.statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-
-            DrawerDestination.CALLS -> {
-                Text(text = "Recent Calls", style = MaterialTheme.typography.titleLarge)
-                if (callLogs.isEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "No recent calls yet. Open any private chat to place a voice or video call.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(20.dp)
-                        )
-                    }
+                if (contacts.isEmpty()) {
+                    Text(
+                        text = "No contacts loaded yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
-                    callLogs.take(6).forEach { entry ->
-                        val dirIcon = when (entry.direction) {
-                            CallDirection.OUTGOING -> Icons.AutoMirrored.Rounded.CallMade
-                            CallDirection.INCOMING -> Icons.AutoMirrored.Rounded.CallReceived
-                            CallDirection.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
-                        }
-                        val dirColor = if (entry.direction == CallDirection.MISSED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
+                    contacts.forEach { contact ->
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            onClick = { onSelectContact(contact) },
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f)
+                                Surface(
+                                    modifier = Modifier.size(42.dp),
+                                    shape = CircleShape,
+                                    color = Color(contact.avatarColorHex)
                                 ) {
-                                    Surface(
-                                        modifier = Modifier.size(42.dp),
-                                        shape = CircleShape,
-                                        color = Color(entry.peerAvatarColorHex)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = entry.peerInitials,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = entry.peerName,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = dirIcon,
-                                                contentDescription = null,
-                                                tint = dirColor,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = "${entry.timestampLabel} • ${entry.durationLabel}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (entry.direction == CallDirection.MISSED) {
-                                                    MaterialTheme.colorScheme.error
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                }
-                                            )
-                                        }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(contact.initials, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                 }
-
-                                Row {
-                                    IconButton(
-                                        onClick = {
-                                            onClose()
-                                            onRedialCall(entry, false)
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Call,
-                                            contentDescription = "Voice call ${entry.peerName}",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            onClose()
-                                            onRedialCall(entry, true)
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Videocam,
-                                            contentDescription = "Video call ${entry.peerName}",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                Column {
+                                    Text(contact.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    Text(contact.statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                        }
-                    }
-                }
-                OutlinedButton(
-                    onClick = onClose,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text("Close")
-                }
-            }
-
-            DrawerDestination.NEW_GROUP -> {
-                Text(text = "New Group", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    text = "Select members from your contacts to start a group chat.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                contacts.take(3).forEach { contact ->
-                    Surface(
-                        onClick = { onSelectContact(contact) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(40.dp),
-                                shape = CircleShape,
-                                color = Color(contact.avatarColorHex)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(contact.initials, color = Color.White)
-                                }
-                            }
-                            Text(contact.name, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
@@ -914,26 +722,24 @@ private fun DrawerDestinationSheetContent(
 @Preview(showBackground = true)
 @Composable
 private fun HomeScreenPreview() {
-    val repo = remember { SimulatedChatsRepository() }
-    val chats by repo.chats.collectAsStateWithLifecycle()
-    val stories by repo.stories.collectAsStateWithLifecycle()
-    val contacts by repo.contacts.collectAsStateWithLifecycle()
+    val previewChats = listOf(
+        ChatItem(
+            id = "1",
+            title = "Alex Morgan",
+            lastMessage = "See you at 5!",
+            timestamp = "10:30",
+            unreadCount = 2,
+            isOnline = true
+        )
+    )
     LavishlyTheme(dynamicColor = false) {
         HomeScreen(
             uiState = ChatsUiState(
-                visibleChats = chats.filter { !it.isArchived },
-                archivedChats = chats.filter { it.isArchived },
-                stories = stories,
-                contacts = contacts,
-                folderCounts = mapOf(
-                    ChatFolder.UNREAD to 3,
-                    ChatFolder.PERSONAL to 1,
-                    ChatFolder.GROUPS to 1,
-                    ChatFolder.CHANNELS to 1
-                ),
-                totalUnreadCount = 3
+                visibleChats = previewChats,
+                folderCounts = mapOf(ChatFolder.UNREAD to 1),
+                totalUnreadCount = 2
             ),
-            userDisplayName = "Soumit",
+            userDisplayName = "Alex Morgan",
             userPhoneNumber = "+1 202 555 0143",
             userAvatarColorHex = 0xFF006494L,
             isDarkTheme = false,
@@ -961,7 +767,6 @@ private fun HomeScreenPreview() {
             onOpenDrawerDestination = {},
             onDismissDrawerDestination = {},
             onStatusMessageShown = {},
-            onShowStatusMessage = {},
             onSignOut = {}
         )
     }

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Lock
@@ -97,7 +96,6 @@ fun SettingsRoute(
             viewModel.setDynamicColor(!uiState.settings.appearance.dynamicColor)
         },
         onSavedMessagesClick = onOpenSavedMessages,
-        onDevicesClick = { viewModel.openSheet(SettingsSheetType.PRIVACY) },
         onFoldersInfoClick = { onShowMessage("Chat Folders can be switched directly from Chats Home!") },
         onAboutClick = onCheckUpdatesClick,
         onCheckUpdatesClick = onCheckUpdatesClick,
@@ -142,14 +140,10 @@ fun SettingsRoute(
             PrivacySecuritySheet(
                 privacy = uiState.settings.privacy,
                 onDismiss = viewModel::dismissSheet,
-                onTwoFactorChange = viewModel::setTwoFactorEnabled,
                 onPasscodeChange = viewModel::setPasscodeLockEnabled,
                 onChangePasscodeClick = viewModel::startPasscodeSetup,
                 onLockAppNowClick = viewModel::lockAppNow,
-                onBiometricChange = viewModel::setBiometricUnlockEnabled,
-                onLastSeenChange = viewModel::setLastSeenVisibility,
-                onTerminateSession = viewModel::terminateSession,
-                onTerminateAllOthers = viewModel::terminateAllOtherSessions
+                onBiometricChange = viewModel::setBiometricUnlockEnabled
             )
         }
 
@@ -180,7 +174,6 @@ fun SettingsScreen(
     onToggleDarkThemeQuick: () -> Unit,
     onToggleDynamicColorQuick: () -> Unit,
     onSavedMessagesClick: () -> Unit,
-    onDevicesClick: () -> Unit,
     onFoldersInfoClick: () -> Unit,
     onAboutClick: () -> Unit,
     onSignOut: () -> Unit,
@@ -240,17 +233,23 @@ fun SettingsScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = profile.displayName,
+                                text = profile.displayName.ifBlank { "Telegram Account" },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                            Text(
-                                text = "@${profile.username} • ${profile.phoneNumber}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val metaLine = listOfNotNull(
+                                profile.username.takeIf { it.isNotBlank() }?.let { "@$it" },
+                                profile.phoneNumber.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            if (metaLine.isNotBlank()) {
+                                Text(
+                                    text = metaLine,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         FilledTonalButton(
@@ -393,10 +392,10 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Lock,
                         iconTint = Color(0xFF006B5E),
                         title = "Privacy and Security",
-                        subtitle = if (privacy.twoFactorEnabled) {
-                            "2FA On • ${privacy.activeSessions.size} active sessions"
+                        subtitle = if (privacy.passcodeLockEnabled) {
+                            "Passcode Lock active"
                         } else {
-                            "${privacy.activeSessions.size} active sessions"
+                            "Passcode Lock off"
                         },
                         onClick = onPrivacyClick
                     )
@@ -405,7 +404,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Storage,
                         iconTint = Color(0xFF6750A4),
                         title = "Data and Storage",
-                        subtitle = "${storage.totalCacheMb} MB cached media",
+                        subtitle = "${storage.formattedTotalSize()} cached media",
                         onClick = onStorageClick
                     )
                 }
@@ -425,14 +424,6 @@ fun SettingsScreen(
                         title = "Saved Messages",
                         subtitle = "Your personal encrypted cloud storage",
                         onClick = onSavedMessagesClick
-                    )
-                    SettingsRowDivider()
-                    SettingsRowItem(
-                        icon = Icons.Rounded.Devices,
-                        iconTint = Color(0xFF2E7D32),
-                        title = "Devices",
-                        subtitle = "${privacy.activeSessions.size} connected devices",
-                        onClick = onDevicesClick
                     )
                     SettingsRowDivider()
                     SettingsRowItem(
@@ -653,7 +644,6 @@ private fun SettingsScreenPreview() {
             onToggleDarkThemeQuick = {},
             onToggleDynamicColorQuick = {},
             onSavedMessagesClick = {},
-            onDevicesClick = {},
             onFoldersInfoClick = {},
             onAboutClick = {},
             onSignOut = {}

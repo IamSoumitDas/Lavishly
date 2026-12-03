@@ -273,7 +273,6 @@ fun SecretChatSecurityBanner(
 fun EncryptionKeyIdenticonSheet(
     peerName: String,
     keyHex: String,
-    onSimulateScreenshotAttempt: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -357,19 +356,7 @@ fun EncryptionKeyIdenticonSheet(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    onClick = {
-                        onSimulateScreenshotAttempt()
-                        onDismiss()
-                    }
-                ) {
-                    Text("Test Capture Alert")
-                }
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 TextButton(onClick = onDismiss) {
                     Text("Done")
                 }

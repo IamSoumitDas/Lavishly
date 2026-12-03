@@ -6,7 +6,6 @@ import com.soumit.lavishly.data.auth.AuthRepository
 import com.soumit.lavishly.data.auth.AuthStep
 import com.soumit.lavishly.data.auth.CountryCode
 import com.soumit.lavishly.data.auth.CountryCodes
-import com.soumit.lavishly.data.auth.SimulatedTelegramAuthRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,7 +83,7 @@ private data class LoginDraftState(
 )
 
 class LoginViewModel(
-    private val authRepository: AuthRepository = SimulatedTelegramAuthRepository(),
+    private val authRepository: AuthRepository,
     private val hasCredentialsFlow: StateFlow<Boolean> = MutableStateFlow(false),
     private val onSaveTelegramCredentials: ((Int, String) -> Unit)? = null
 ) : ViewModel() {
@@ -260,19 +259,6 @@ class LoginViewModel(
         viewModelScope.launch {
             draft.update { it.copy(isLoading = true, errorMessage = null) }
             val result = authRepository.refreshQrCode()
-            draft.update {
-                it.copy(
-                    isLoading = false,
-                    errorMessage = result.exceptionOrNull()?.message
-                )
-            }
-        }
-    }
-
-    fun simulateQrSignIn() {
-        viewModelScope.launch {
-            draft.update { it.copy(isLoading = true, errorMessage = null) }
-            val result = authRepository.confirmQrSignIn()
             draft.update {
                 it.copy(
                     isLoading = false,

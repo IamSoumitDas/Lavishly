@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -146,7 +145,6 @@ fun AppUpdaterModalSheet(
     uiState: AppUpdaterUiState,
     onDismiss: () -> Unit,
     onCheckNow: () -> Unit,
-    onSimulateDemo: () -> Unit,
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onInstallApk: () -> Unit,
@@ -166,7 +164,6 @@ fun AppUpdaterModalSheet(
         AppUpdaterSheetBody(
             uiState = uiState,
             onCheckNow = onCheckNow,
-            onSimulateDemo = onSimulateDemo,
             onStartDownload = onStartDownload,
             onCancelDownload = onCancelDownload,
             onInstallApk = onInstallApk,
@@ -183,7 +180,6 @@ fun AppUpdaterModalSheet(
 private fun AppUpdaterSheetBody(
     uiState: AppUpdaterUiState,
     onCheckNow: () -> Unit,
-    onSimulateDemo: () -> Unit,
     onStartDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onInstallApk: () -> Unit,
@@ -303,28 +299,14 @@ private fun AppUpdaterSheetBody(
                     }
                 }
 
-                Row(
+                Button(
+                    onClick = onCheckNow,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Button(
-                        onClick = onCheckNow,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Check Again")
-                    }
-                    OutlinedButton(
-                        onClick = onSimulateDemo,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Demo Update")
-                    }
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Check Again")
                 }
             }
 
@@ -361,28 +343,14 @@ private fun AppUpdaterSheetBody(
                     }
                 }
 
-                Row(
+                Button(
+                    onClick = onCheckNow,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Button(
-                        onClick = onSimulateDemo,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Demo Update Flow")
-                    }
-                    OutlinedButton(
-                        onClick = onCheckNow,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Retry")
-                    }
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Check Again")
                 }
             }
 
@@ -572,8 +540,6 @@ private fun AppUpdaterSheetBody(
                     Text(
                         if (status.needsInstallPermission) {
                             "Allow App Installs in Settings"
-                        } else if (status.release.isSimulated) {
-                            "Simulate Package Install"
                         } else {
                             "Install Update Now"
                         }
@@ -613,26 +579,14 @@ private fun AppUpdaterSheetBody(
                     }
                 }
 
-                Row(
+                Button(
+                    onClick = onCheckNow,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Button(
-                        onClick = onCheckNow,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Retry")
-                    }
-                    OutlinedButton(
-                        onClick = onSimulateDemo,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text("Demo Flow")
-                    }
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Retry")
                 }
             }
         }
@@ -779,25 +733,24 @@ private fun formatMb(bytes: Long): String {
 @Preview(showBackground = true)
 @Composable
 private fun AppUpdaterPreview() {
-    val demo = AppReleaseInfo(
-        tagName = "v1.1.0",
-        versionName = "1.1.0",
-        releaseTitle = "Lavishly v1.1.0 — Secret Chats & Calls",
-        changelog = "## Highlights\n- End-to-End Secret Chats with 16x16 identicon\n- Self-destruct timer & FLAG_SECURE guard\n- Voice & Video Call stage",
+    val sampleRelease = AppReleaseInfo(
+        tagName = "1.0.2",
+        versionName = "1.0.2",
+        releaseTitle = "Lavishly 1.0.2",
+        changelog = "## Highlights\n- Bug fixes and Material 3 refinements",
         publishedAt = "2026-12-03",
-        apkDownloadUrl = "https://github.com/IamSoumitDas/Lavishly/releases/download/v1.1.0/app-release.apk",
-        apkFileName = "Lavishly-v1.1.0.apk",
+        apkDownloadUrl = "https://github.com/IamSoumitDas/Lavishly/releases/download/1.0.2/Lavishly-1.0.2.apk",
+        apkFileName = "Lavishly-1.0.2.apk",
         apkSizeBytes = 18_400_000L
     )
     LavishlyTheme(dynamicColor = false) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             AppUpdaterSheetBody(
                 uiState = AppUpdaterUiState(
-                    currentVersion = "1.0",
-                    status = UpdaterStatus.UpdateAvailable(demo)
+                    currentVersion = "1.0.1",
+                    status = UpdaterStatus.UpdateAvailable(sampleRelease)
                 ),
                 onCheckNow = {},
-                onSimulateDemo = {},
                 onStartDownload = {},
                 onCancelDownload = {},
                 onInstallApk = {},

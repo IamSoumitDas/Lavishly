@@ -1,11 +1,11 @@
 package com.soumit.lavishly.ui.settings
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.soumit.lavishly.data.settings.AppSettingsState
-import com.soumit.lavishly.data.settings.LastSeenVisibility
+import com.soumit.lavishly.data.settings.LocalSettingsRepository
 import com.soumit.lavishly.data.settings.SettingsRepository
-import com.soumit.lavishly.data.settings.SimulatedSettingsRepository
 import com.soumit.lavishly.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,11 +30,17 @@ data class SettingsUiState(
 )
 
 class SettingsViewModel(
-    private val repository: SettingsRepository = SimulatedSettingsRepository()
-) : ViewModel() {
+    application: Application
+) : AndroidViewModel(application) {
+
+    private val repository: SettingsRepository = LocalSettingsRepository(application)
 
     private val activeSheetFlow = MutableStateFlow<SettingsSheetType?>(null)
-    private val isAppLockedFlow = MutableStateFlow(false)
+    private val isAppLockedFlow = MutableStateFlow(
+        repository.settings.value.privacy.let {
+            it.passcodeLockEnabled && it.passcodePin.length == 4
+        }
+    )
     private val isSettingUpPasscodeFlow = MutableStateFlow(false)
     private val snackbarFlow = MutableStateFlow<String?>(null)
 
@@ -55,7 +61,10 @@ class SettingsViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SettingsUiState()
+        initialValue = SettingsUiState(
+            settings = repository.settings.value,
+            isAppLocked = isAppLockedFlow.value
+        )
     )
 
     fun syncFromAuth(displayName: String, phoneNumber: String, avatarColorHex: Long) {
@@ -63,6 +72,9 @@ class SettingsViewModel(
     }
 
     fun openSheet(sheet: SettingsSheetType) {
+        if (sheet == SettingsSheetType.STORAGE) {
+            repository.refreshStorageUsage()
+        }
         activeSheetFlow.value = sheet
     }
 
@@ -121,16 +133,12 @@ class SettingsViewModel(
         repository.updateNotifications { it.copy(messagePreview = enabled) }
     }
 
-    fun setTwoFactorEnabled(enabled: Boolean) {
-        repository.updatePrivacy { it.copy(twoFactorEnabled = enabled) }
-    }
-
     fun setPasscodeLockEnabled(enabled: Boolean) {
         if (enabled) {
             activeSheetFlow.value = null
             isSettingUpPasscodeFlow.value = true
         } else {
-            repository.updatePrivacy { it.copy(passcodeLockEnabled = false) }
+            repository.updatePrivacy { it.copy(passcodeLockEnabled = false, passcodePin = "") }
             isAppLockedFlow.value = false
             snackbarFlow.value = "Passcode Lock disabled"
         }
@@ -171,20 +179,6 @@ class SettingsViewModel(
         repository.updatePrivacy { it.copy(biometricUnlockEnabled = enabled) }
     }
 
-    fun setLastSeenVisibility(visibility: LastSeenVisibility) {
-        repository.updatePrivacy { it.copy(lastSeenVisibility = visibility) }
-    }
-
-    fun terminateSession(sessionId: String) {
-        repository.terminateSession(sessionId)
-        snackbarFlow.value = "Session terminated"
-    }
-
-    fun terminateAllOtherSessions() {
-        repository.terminateAllOtherSessions()
-        snackbarFlow.value = "All other sessions signed out"
-    }
-
     fun setAutoDownloadMobile(enabled: Boolean) {
         repository.updateStorage { it.copy(autoDownloadMobile = enabled) }
     }
@@ -199,7 +193,7 @@ class SettingsViewModel(
 
     fun clearCache() {
         repository.clearCache()
-        snackbarFlow.value = "Cache cleared (0 MB used)"
+        snackbarFlow.value = "Cache cleared"
     }
 
     fun clearSnackbar() {

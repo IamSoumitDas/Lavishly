@@ -412,7 +412,6 @@ fun QrCodeStep(
     isLoading: Boolean,
     errorMessage: String?,
     onRefreshQr: () -> Unit,
-    onSimulateScan: () -> Unit,
     onSwitchToPhone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -498,24 +497,6 @@ fun QrCodeStep(
                 }
 
                 InlineErrorBanner(errorMessage = errorMessage)
-            }
-        }
-
-        OutlinedButton(
-            onClick = onSimulateScan,
-            enabled = !isLoading,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Text("Simulate QR Scan (Demo)")
             }
         }
     }
@@ -765,20 +746,6 @@ fun OtpVerificationStep(
                         }
                     }
                 }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Demo codes: 12345 (2FA) • 00000 (Sign Up) • 99999 (Instant)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
             }
         }
 
@@ -1005,7 +972,7 @@ fun TwoFactorPasswordStep(
                     ) {
                         Text(
                             text = if (recoveryEmailPattern != null) {
-                                "A recovery code can be sent to $recoveryEmailPattern. (Demo password: \"lavish\")"
+                                "A recovery code can be sent to $recoveryEmailPattern."
                             } else {
                                 "No recovery email is configured for this account."
                             },

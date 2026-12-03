@@ -96,12 +96,6 @@ class TdlibAuthRepository(
 
     override suspend fun refreshQrCode(): Result<Unit> = requestQrCode()
 
-    override suspend fun confirmQrSignIn(): Result<Unit> {
-        return Result.failure(
-            IllegalStateException("Scan this QR code from another logged-in Telegram app to sign in.")
-        )
-    }
-
     override suspend fun switchToPhoneLogin(): Result<Unit> {
         val current = tdlibManager.authorizationState.value
         if (current is AuthorizationStateWaitOtherDeviceConfirmation) {

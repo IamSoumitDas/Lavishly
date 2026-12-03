@@ -16,14 +16,12 @@ import com.soumit.lavishly.data.updater.UpdateCheckResult
 import com.soumit.lavishly.data.updater.UpdaterStatus
 import com.soumit.lavishly.data.updater.VersionComparator
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.time.Duration.Companion.milliseconds
 
 data class AppUpdaterUiState(
     val currentVersion: String = "1.0",
@@ -145,19 +143,6 @@ class AppUpdaterViewModel(
         }
     }
 
-    fun simulateDemoUpdate() {
-        downloadJob?.cancel()
-        val demo = repository.buildDemoRelease(installedVersion)
-        _uiState.update {
-            it.copy(
-                status = UpdaterStatus.UpdateAvailable(demo),
-                skippedVersion = null,
-                isBannerDismissed = false,
-                isSheetOpen = true
-            )
-        }
-    }
-
     fun startDownload() {
         val release = when (val s = _uiState.value.status) {
             is UpdaterStatus.UpdateAvailable -> s.release
@@ -167,35 +152,6 @@ class AppUpdaterViewModel(
 
         downloadJob?.cancel()
         downloadJob = viewModelScope.launch {
-            if (release.isSimulated) {
-                val total = release.apkSizeBytes.coerceAtLeast(1L)
-                for (step in 1..20) {
-                    delay(95.milliseconds)
-                    val fraction = step / 20f
-                    _uiState.update {
-                        it.copy(
-                            status = UpdaterStatus.Downloading(
-                                release = release,
-                                progress = fraction,
-                                downloadedBytes = (total * fraction).toLong(),
-                                totalBytes = total
-                            )
-                        )
-                    }
-                }
-                val needsPerm = !canRequestInstallPackages()
-                _uiState.update {
-                    it.copy(
-                        status = UpdaterStatus.ReadyToInstall(
-                            release = release,
-                            apkFile = null,
-                            needsInstallPermission = needsPerm
-                        )
-                    )
-                }
-                return@launch
-            }
-
             val apkUrl = release.apkDownloadUrl
             if (apkUrl.isNullOrBlank()) {
                 openReleasesInBrowser(release.htmlUrl)
@@ -282,14 +238,6 @@ class AppUpdaterViewModel(
 
     fun installDownloadedApk() {
         val ready = _uiState.value.status as? UpdaterStatus.ReadyToInstall ?: return
-        if (ready.release.isSimulated) {
-            _uiState.update {
-                it.copy(
-                    snackbarMessage = "Demo APK verified! Publish a .apk release at IamSoumitDas/Lavishly to install live."
-                )
-            }
-            return
-        }
 
         if (!canRequestInstallPackages()) {
             _uiState.update {

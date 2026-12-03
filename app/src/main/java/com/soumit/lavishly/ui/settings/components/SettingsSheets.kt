@@ -20,14 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +37,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soumit.lavishly.data.settings.AppearancePreferences
-import com.soumit.lavishly.data.settings.LastSeenVisibility
 import com.soumit.lavishly.data.settings.NotificationPreferences
 import com.soumit.lavishly.data.settings.PrivacyPreferences
 import com.soumit.lavishly.data.settings.StoragePreferences
@@ -85,7 +79,7 @@ fun EditProfileSheet(
             .filter { it.isNotBlank() }
             .take(2)
             .joinToString("") { it.first().uppercaseChar().toString() }
-            .ifEmpty { "S" }
+            .ifEmpty { "U" }
     }
 
     ModalBottomSheet(
@@ -406,14 +400,10 @@ fun NotificationsSettingsSheet(
 fun PrivacySecuritySheet(
     privacy: PrivacyPreferences,
     onDismiss: () -> Unit,
-    onTwoFactorChange: (Boolean) -> Unit,
     onPasscodeChange: (Boolean) -> Unit,
     onChangePasscodeClick: () -> Unit,
     onLockAppNowClick: () -> Unit,
-    onBiometricChange: (Boolean) -> Unit,
-    onLastSeenChange: (LastSeenVisibility) -> Unit,
-    onTerminateSession: (String) -> Unit,
-    onTerminateAllOthers: () -> Unit
+    onBiometricChange: (Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -432,12 +422,6 @@ fun PrivacySecuritySheet(
         ) {
             Text(text = "Privacy & Security", style = MaterialTheme.typography.titleLarge)
 
-            SwitchSettingRow(
-                title = "Two-Step Verification",
-                subtitle = if (privacy.twoFactorEnabled) "Enabled with cloud password" else "Off — tap to enable",
-                checked = privacy.twoFactorEnabled,
-                onCheckedChange = onTwoFactorChange
-            )
             SwitchSettingRow(
                 title = "Passcode Lock",
                 subtitle = if (privacy.passcodeLockEnabled) "PIN protection active" else "Require PIN when opening Lavishly",
@@ -471,91 +455,6 @@ fun PrivacySecuritySheet(
                     }
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Last Seen & Online", style = MaterialTheme.typography.titleSmall)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LastSeenVisibility.entries.forEach { option ->
-                        FilterChip(
-                            selected = privacy.lastSeenVisibility == option,
-                            onClick = { onLastSeenChange(option) },
-                            label = { Text(option.label) }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Active Sessions (${privacy.activeSessions.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (privacy.activeSessions.size > 1) {
-                    TextButton(onClick = onTerminateAllOthers) {
-                        Text("Terminate others", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-
-            privacy.activeSessions.forEach { session ->
-                val icon = when {
-                    session.deviceName.contains("Pixel", ignoreCase = true) -> Icons.Rounded.PhoneAndroid
-                    session.deviceName.contains("Chrome", ignoreCase = true) -> Icons.Rounded.Public
-                    else -> Icons.Rounded.Computer
-                }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (session.isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = session.deviceName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${session.platform} • ${session.location}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (session.isCurrent) {
-                            Text(
-                                text = "Current",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            TextButton(onClick = { onTerminateSession(session.id) }) {
-                                Text("Revoke", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -571,7 +470,7 @@ fun DataStorageSheet(
     onAutoRoamingChange: (Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val total = storage.totalCacheMb
+    val totalBytes = storage.totalCacheBytes
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -603,16 +502,16 @@ fun DataStorageSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Lavishly Cloud Cache", style = MaterialTheme.typography.titleMedium)
+                            Text("Lavishly Cache", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "$total MB on device",
+                                text = "${storage.formattedTotalSize()} on device",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         OutlinedButton(
                             onClick = onClearCache,
-                            enabled = total > 0,
+                            enabled = totalBytes > 0L,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error
@@ -624,10 +523,8 @@ fun DataStorageSheet(
                         }
                     }
 
-                    StorageRow("Photos", "${storage.photosCacheMb} MB")
-                    StorageRow("Videos", "${storage.videosCacheMb} MB")
-                    StorageRow("Voice & Audio", "${storage.voiceCacheMb} MB")
-                    StorageRow("Documents", "${storage.documentsCacheMb} MB")
+                    StorageRow("Telegram Media Files", storage.formattedTdlibMediaSize())
+                    StorageRow("App & Update Cache", storage.formattedAppCacheSize())
                 }
             }
 

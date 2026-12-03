@@ -72,8 +72,7 @@ import com.soumit.lavishly.ui.theme.LavishlyTheme
 @Composable
 fun LoginRoute(
     viewModel: LoginViewModel = viewModel(),
-    onAuthenticated: (AuthStep.Authenticated) -> Unit = {},
-    onSkipToHomePreview: () -> Unit = {}
+    onAuthenticated: (AuthStep.Authenticated) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -94,7 +93,6 @@ fun LoginRoute(
         onSubmitPhone = viewModel::submitPhoneNumber,
         onSwitchToQr = viewModel::switchToQrLogin,
         onRefreshQr = viewModel::refreshQrCode,
-        onSimulateQrSignIn = viewModel::simulateQrSignIn,
         onSwitchToPhone = viewModel::switchToPhoneLogin,
         onOtpCodeChange = viewModel::onOtpCodeChanged,
         onSubmitOtp = { viewModel.submitOtpCode() },
@@ -110,7 +108,6 @@ fun LoginRoute(
         onProceedToChats = {
             (uiState.authStep as? AuthStep.Authenticated)?.let(onAuthenticated)
         },
-        onSkipToHomePreview = onSkipToHomePreview,
         onOpenApiSetup = viewModel::openApiSetupDialog,
         onDismissApiSetup = viewModel::dismissApiSetupDialog,
         onApiIdChange = viewModel::onApiIdInputChanged,
@@ -131,7 +128,6 @@ fun LoginScreen(
     onSubmitPhone: () -> Unit,
     onSwitchToQr: () -> Unit,
     onRefreshQr: () -> Unit,
-    onSimulateQrSignIn: () -> Unit,
     onSwitchToPhone: () -> Unit,
     onOtpCodeChange: (String) -> Unit,
     onSubmitOtp: () -> Unit,
@@ -145,7 +141,6 @@ fun LoginScreen(
     onCompleteRegistration: () -> Unit,
     onSignOut: () -> Unit,
     onProceedToChats: () -> Unit,
-    onSkipToHomePreview: () -> Unit = {},
     onOpenApiSetup: () -> Unit = {},
     onDismissApiSetup: () -> Unit = {},
     onApiIdChange: (String) -> Unit = {},
@@ -251,7 +246,7 @@ fun LoginScreen(
                                             )
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Text(
-                                                text = "Demo OTP mode active. Connect your my.telegram.org keys to receive real OTPs.",
+                                                text = "Telegram API credentials are required to sign in.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.weight(1f)
@@ -272,9 +267,6 @@ fun LoginScreen(
                                     onSubmit = onSubmitPhone,
                                     onSwitchToQr = onSwitchToQr
                                 )
-                                TextButton(onClick = onSkipToHomePreview) {
-                                    Text("Preview Chats Home (Demo)")
-                                }
                             }
                         }
 
@@ -285,7 +277,6 @@ fun LoginScreen(
                                 isLoading = uiState.isLoading,
                                 errorMessage = uiState.errorMessage,
                                 onRefreshQr = onRefreshQr,
-                                onSimulateScan = onSimulateQrSignIn,
                                 onSwitchToPhone = onSwitchToPhone
                             )
                         }
@@ -465,7 +456,7 @@ private fun AuthenticatedSuccessCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Sign Out & Test Again")
+                Text("Sign Out")
             }
         }
     }
@@ -478,6 +469,7 @@ private fun LoginPhonePreview() {
         PreviewLoginState(
             LoginUiState(
                 authStep = AuthStep.PhoneInput,
+                hasTelegramCredentials = true,
                 phoneNumber = "202 555 0143"
             )
         )
@@ -491,7 +483,7 @@ private fun LoginQrPreview() {
         PreviewLoginState(
             LoginUiState(
                 authStep = AuthStep.QrCodeWaiting(
-                    qrTokenUrl = "tg://login?token=lavishlydemo12345",
+                    qrTokenUrl = "tg://login?token=exampletoken12345",
                     expiresInSeconds = 26
                 ),
                 qrSecondsRemaining = 26
@@ -526,9 +518,9 @@ private fun Login2faPreview() {
             LoginUiState(
                 authStep = AuthStep.WaitPassword(
                     phoneNumber = "+1 202 555 0143",
-                    passwordHint = "lavish"
+                    passwordHint = "Hint"
                 ),
-                password = "lav"
+                password = "pass"
             )
         )
     }
@@ -543,8 +535,8 @@ private fun LoginRegistrationPreview() {
                 authStep = AuthStep.WaitRegistration(
                     phoneNumber = "+1 202 555 0143"
                 ),
-                firstName = "Soumit",
-                lastName = "Das"
+                firstName = "Alex",
+                lastName = "Morgan"
             )
         )
     }
@@ -562,7 +554,6 @@ private fun PreviewLoginState(state: LoginUiState) {
         onSubmitPhone = {},
         onSwitchToQr = {},
         onRefreshQr = {},
-        onSimulateQrSignIn = {},
         onSwitchToPhone = {},
         onOtpCodeChange = {},
         onSubmitOtp = {},

@@ -41,13 +41,10 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -477,9 +474,6 @@ private fun EmojiAndStickerPanel(
 @Composable
 fun AttachmentPickerSheet(
     onDismiss: () -> Unit,
-    onSendPhoto: (String, String, Long, Long) -> Unit,
-    onSendDocument: (String, String, String) -> Unit,
-    onSendLocation: (String, String) -> Unit,
     onOpenPollCreator: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -501,57 +495,13 @@ fun AttachmentPickerSheet(
                 style = MaterialTheme.typography.titleLarge
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AttachmentTile(
-                    icon = Icons.Rounded.PhotoLibrary,
-                    label = "Photo",
-                    tint = Color(0xFF0277BD),
-                    onClick = {
-                        onSendPhoto(
-                            "Lavishly Sunset Snapshot",
-                            "Captured with Material You colors",
-                            0xFF006494L,
-                            0xFF6750A4L
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                AttachmentTile(
-                    icon = Icons.Rounded.Description,
-                    label = "File",
-                    tint = Color(0xFF006B5E),
-                    onClick = {
-                        onSendDocument(
-                            "Lavishly_Architecture_Notes.pdf",
-                            "1.8 MB",
-                            "PDF"
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                AttachmentTile(
-                    icon = Icons.Rounded.LocationOn,
-                    label = "Location",
-                    tint = Color(0xFFB3261E),
-                    onClick = {
-                        onSendLocation(
-                            "Cubbon Park Pavilion",
-                            "MG Road, Bengaluru"
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                AttachmentTile(
-                    icon = Icons.Rounded.Poll,
-                    label = "Poll",
-                    tint = Color(0xFF984061),
-                    onClick = onOpenPollCreator,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            AttachmentTile(
+                icon = Icons.Rounded.Poll,
+                label = "Create Poll",
+                tint = Color(0xFF984061),
+                onClick = onOpenPollCreator,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
