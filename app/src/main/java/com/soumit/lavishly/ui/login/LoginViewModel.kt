@@ -34,7 +34,12 @@ data class LoginUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val resendSecondsRemaining: Int = 0,
-    val qrSecondsRemaining: Int = 30
+    val qrSecondsRemaining: Int = 30,
+    val hasTelegramCredentials: Boolean = false,
+    val isApiSetupDialogOpen: Boolean = false,
+    val apiIdInput: String = "",
+    val apiHashInput: String = "",
+    val apiSetupError: String? = null
 ) {
     val fullPhoneNumber: String
         get() = "${selectedCountry.dialCode} ${phoneNumber.trim()}".trim()
@@ -71,11 +76,17 @@ private data class LoginDraftState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val resendSecondsRemaining: Int = 0,
-    val qrSecondsRemaining: Int = 30
+    val qrSecondsRemaining: Int = 30,
+    val isApiSetupDialogOpen: Boolean = false,
+    val apiIdInput: String = "",
+    val apiHashInput: String = "",
+    val apiSetupError: String? = null
 )
 
 class LoginViewModel(
-    private val authRepository: AuthRepository = SimulatedTelegramAuthRepository()
+    private val authRepository: AuthRepository = SimulatedTelegramAuthRepository(),
+    private val hasCredentialsFlow: StateFlow<Boolean> = MutableStateFlow(false),
+    private val onSaveTelegramCredentials: ((Int, String) -> Unit)? = null
 ) : ViewModel() {
 
     private val draft = MutableStateFlow(LoginDraftState())
@@ -83,8 +94,9 @@ class LoginViewModel(
 
     val uiState: StateFlow<LoginUiState> = combine(
         authRepository.authStep,
-        draft
-    ) { step, d ->
+        draft,
+        hasCredentialsFlow
+    ) { step, d, hasCredentials ->
         val query = d.countrySearchQuery.trim().lowercase()
         val filtered = if (query.isEmpty()) {
             CountryCodes.all
@@ -111,12 +123,17 @@ class LoginViewModel(
             isLoading = d.isLoading,
             errorMessage = d.errorMessage,
             resendSecondsRemaining = d.resendSecondsRemaining,
-            qrSecondsRemaining = d.qrSecondsRemaining
+            qrSecondsRemaining = d.qrSecondsRemaining,
+            hasTelegramCredentials = hasCredentials,
+            isApiSetupDialogOpen = d.isApiSetupDialogOpen,
+            apiIdInput = d.apiIdInput,
+            apiHashInput = d.apiHashInput,
+            apiSetupError = d.apiSetupError
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = LoginUiState()
+        initialValue = LoginUiState(hasTelegramCredentials = hasCredentialsFlow.value)
     )
 
     init {
@@ -128,6 +145,49 @@ class LoginViewModel(
                     else -> timerJob?.cancel()
                 }
             }
+        }
+    }
+
+    fun openApiSetupDialog() {
+        draft.update { it.copy(isApiSetupDialogOpen = true, apiSetupError = null) }
+    }
+
+    fun dismissApiSetupDialog() {
+        draft.update { it.copy(isApiSetupDialogOpen = false, apiSetupError = null) }
+    }
+
+    fun onApiIdInputChanged(value: String) {
+        val digitsOnly = value.filter { it.isDigit() }.take(12)
+        draft.update { it.copy(apiIdInput = digitsOnly, apiSetupError = null) }
+    }
+
+    fun onApiHashInputChanged(value: String) {
+        draft.update { it.copy(apiHashInput = value.trim().take(64), apiSetupError = null) }
+    }
+
+    fun saveApiCredentials() {
+        val apiId = draft.value.apiIdInput.trim().toIntOrNull()
+        val apiHash = draft.value.apiHashInput.trim()
+        if (apiId == null || apiId <= 0) {
+            draft.update { it.copy(apiSetupError = "Enter a valid numeric api_id from my.telegram.org.") }
+            return
+        }
+        if (apiHash.length < 16) {
+            draft.update { it.copy(apiSetupError = "Enter the 32-character api_hash from my.telegram.org.") }
+            return
+        }
+        runCatching {
+            onSaveTelegramCredentials?.invoke(apiId, apiHash)
+        }.onSuccess {
+            draft.update {
+                it.copy(
+                    isApiSetupDialogOpen = false,
+                    apiSetupError = null,
+                    errorMessage = null
+                )
+            }
+        }.onFailure { err ->
+            draft.update { it.copy(apiSetupError = err.message ?: "Could not save credentials.") }
         }
     }
 

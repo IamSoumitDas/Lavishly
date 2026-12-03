@@ -1,0 +1,641 @@
+package com.soumit.lavishly.data.telegram
+
+import com.soumit.lavishly.data.chat.ChatMessage
+import com.soumit.lavishly.data.chat.ChatMessagesRepository
+import com.soumit.lavishly.data.chat.MessageContent
+import com.soumit.lavishly.data.chat.MessageReaction
+import com.soumit.lavishly.data.chat.PollOption
+import com.soumit.lavishly.data.chat.ReplyPreview
+import com.soumit.lavishly.data.chats.ChatItem
+import com.soumit.lavishly.data.chats.MessageDeliveryStatus
+import dev.g000sha256.tdl.TdlResult
+import dev.g000sha256.tdl.dto.FormattedText
+import dev.g000sha256.tdl.dto.InputMessageReplyToMessage
+import dev.g000sha256.tdl.dto.InputMessageText
+import dev.g000sha256.tdl.dto.Message
+import dev.g000sha256.tdl.dto.MessageDocument
+import dev.g000sha256.tdl.dto.MessageLocation
+import dev.g000sha256.tdl.dto.MessageOriginChat
+import dev.g000sha256.tdl.dto.MessageOriginHiddenUser
+import dev.g000sha256.tdl.dto.MessageOriginUser
+import dev.g000sha256.tdl.dto.MessagePhoto
+import dev.g000sha256.tdl.dto.MessagePoll
+import dev.g000sha256.tdl.dto.MessageReplyToMessage
+import dev.g000sha256.tdl.dto.MessageSendOptions
+import dev.g000sha256.tdl.dto.MessageSenderChat
+import dev.g000sha256.tdl.dto.MessageSenderUser
+import dev.g000sha256.tdl.dto.MessageText
+import dev.g000sha256.tdl.dto.MessageVenue
+import dev.g000sha256.tdl.dto.MessageVoiceNote
+import dev.g000sha256.tdl.dto.ReactionTypeEmoji
+import dev.g000sha256.tdl.dto.UpdateChatReadOutbox
+import dev.g000sha256.tdl.dto.UpdateDeleteMessages
+import dev.g000sha256.tdl.dto.UpdateMessageContent
+import dev.g000sha256.tdl.dto.UpdateMessageInteractionInfo
+import dev.g000sha256.tdl.dto.UpdateMessageSendSucceeded
+import dev.g000sha256.tdl.dto.UpdateNewMessage
+import dev.g000sha256.tdl.dto.User
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+
+class TdlibChatMessagesRepository(
+    private val tdlibManager: TdlibClientManager
+) : ChatMessagesRepository {
+
+    override val supportsSimulatedReplies: Boolean = false
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val rawMessagesByChat = ConcurrentHashMap<Long, LinkedHashMap<Long, Message>>()
+    private val lastReadOutboxByChat = ConcurrentHashMap<Long, Long>()
+    private val usersCache = ConcurrentHashMap<Long, User>()
+    private val chatTitlesCache = ConcurrentHashMap<Long, String>()
+
+    private val mappedMessagesByChat = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
+    private val timeFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    init {
+        observeUpdates()
+    }
+
+    override fun observeMessages(chat: ChatItem): Flow<List<ChatMessage>> {
+        val chatId = chat.id.toLongOrNull() ?: return mappedMessagesByChat.map { emptyList() }
+        chatTitlesCache[chatId] = chat.title
+
+        return mappedMessagesByChat
+            .map { map -> map[chatId].orEmpty() }
+            .onStart {
+                scope.launch { openAndLoadHistory(chatId) }
+            }
+            .onCompletion {
+                scope.launch { tdlibManager.currentClientOrNull()?.closeChat(chatId) }
+            }
+    }
+
+    private suspend fun openAndLoadHistory(chatId: Long) {
+        val client = tdlibManager.currentClientOrNull() ?: return
+        client.openChat(chatId)
+
+        val chatRes = client.getChat(chatId)
+        if (chatRes is TdlResult.Success) {
+            chatTitlesCache[chatId] = chatRes.result.title
+            lastReadOutboxByChat[chatId] = chatRes.result.lastReadOutboxMessageId
+        }
+
+        // Load two batches if the first batch only contains cached local items
+        val firstBatch = client.getChatHistory(
+            chatId = chatId,
+            fromMessageId = 0L,
+            offset = 0,
+            limit = 50,
+            onlyLocal = false
+        )
+        if (firstBatch is TdlResult.Success) {
+            val msgs = firstBatch.result.messages.filterNotNull()
+            storeRawMessages(chatId, msgs)
+            if (msgs.size in 1..15) {
+                val oldestId = msgs.minOf { it.id }
+                val secondBatch = client.getChatHistory(
+                    chatId = chatId,
+                    fromMessageId = oldestId,
+                    offset = 0,
+                    limit = 50,
+                    onlyLocal = false
+                )
+                if (secondBatch is TdlResult.Success) {
+                    storeRawMessages(chatId, secondBatch.result.messages.filterNotNull())
+                }
+            }
+        }
+    }
+
+    private fun observeUpdates() {
+        scope.launch {
+            tdlibManager.allUpdates.collect { update ->
+                when (update) {
+                    is UpdateNewMessage -> {
+                        val msg = update.message
+                        storeRawMessages(msg.chatId, listOf(msg))
+                    }
+
+                    is UpdateMessageSendSucceeded -> {
+                        val msg = update.message
+                        val bucket = rawMessagesByChat.getOrPut(msg.chatId) { LinkedHashMap() }
+                        synchronized(bucket) {
+                            bucket.remove(update.oldMessageId)
+                            bucket[msg.id] = msg
+                        }
+                        publishChat(msg.chatId)
+                    }
+
+                    is UpdateMessageContent -> {
+                        val bucket = rawMessagesByChat[update.chatId] ?: return@collect
+                        synchronized(bucket) {
+                            val existing = bucket[update.messageId] ?: return@collect
+                            bucket[update.messageId] = existing.copyWith(content = update.newContent)
+                        }
+                        publishChat(update.chatId)
+                    }
+
+                    is UpdateMessageInteractionInfo -> {
+                        val bucket = rawMessagesByChat[update.chatId] ?: return@collect
+                        synchronized(bucket) {
+                            val existing = bucket[update.messageId] ?: return@collect
+                            bucket[update.messageId] = existing.copyWith(interactionInfo = update.interactionInfo)
+                        }
+                        publishChat(update.chatId)
+                    }
+
+                    is UpdateDeleteMessages -> {
+                        if (update.fromCache) return@collect
+                        val bucket = rawMessagesByChat[update.chatId] ?: return@collect
+                        synchronized(bucket) {
+                            update.messageIds.forEach { bucket.remove(it) }
+                        }
+                        publishChat(update.chatId)
+                    }
+
+                    is UpdateChatReadOutbox -> {
+                        lastReadOutboxByChat[update.chatId] = update.lastReadOutboxMessageId
+                        publishChat(update.chatId)
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    private fun storeRawMessages(chatId: Long, messages: List<Message>) {
+        if (messages.isEmpty()) {
+            publishChat(chatId)
+            return
+        }
+        val bucket = rawMessagesByChat.getOrPut(chatId) { LinkedHashMap() }
+        val missingUserIds = mutableSetOf<Long>()
+        synchronized(bucket) {
+            messages.forEach { msg ->
+                bucket[msg.id] = msg
+                val sender = msg.senderId
+                if (sender is MessageSenderUser && !usersCache.containsKey(sender.userId)) {
+                    missingUserIds += sender.userId
+                }
+            }
+        }
+        publishChat(chatId)
+
+        if (missingUserIds.isNotEmpty()) {
+            scope.launch {
+                val client = tdlibManager.currentClientOrNull() ?: return@launch
+                var updated = false
+                missingUserIds.forEach { uid ->
+                    val userRes = client.getUser(uid)
+                    if (userRes is TdlResult.Success) {
+                        usersCache[uid] = userRes.result
+                        updated = true
+                    }
+                }
+                if (updated) publishChat(chatId)
+            }
+        }
+    }
+
+    private fun publishChat(chatId: Long) {
+        val bucket = rawMessagesByChat[chatId] ?: return
+        val ordered = synchronized(bucket) {
+            bucket.values.sortedBy { it.id }
+        }
+        val mapped = ordered.map { msg -> toChatMessage(chatId, msg, bucket) }
+        mappedMessagesByChat.update { current ->
+            current + (chatId to mapped)
+        }
+    }
+
+    private fun toChatMessage(
+        chatId: Long,
+        msg: Message,
+        bucket: LinkedHashMap<Long, Message>
+    ): ChatMessage {
+        val senderId = msg.senderId
+        val senderName = when {
+            msg.isOutgoing -> "You"
+            senderId is MessageSenderUser -> {
+                usersCache[senderId.userId]?.let { u ->
+                    listOf(u.firstName, u.lastName).filter { it.isNotBlank() }.joinToString(" ")
+                } ?: chatTitlesCache[chatId] ?: "User"
+            }
+            senderId is MessageSenderChat -> chatTitlesCache[senderId.chatId] ?: chatTitlesCache[chatId] ?: "Chat"
+            else -> chatTitlesCache[chatId] ?: "Telegram"
+        }
+
+        val senderColor = when {
+            msg.isOutgoing -> 0xFF006494L
+            senderId is MessageSenderUser -> TdlibMapperUtils.avatarColorForId(senderId.userId)
+            senderId is MessageSenderChat -> TdlibMapperUtils.avatarColorForId(senderId.chatId)
+            else -> TdlibMapperUtils.avatarColorForId(chatId)
+        }
+
+        val lastReadOutbox = lastReadOutboxByChat[chatId] ?: 0L
+        val deliveryStatus = when {
+            !msg.isOutgoing -> MessageDeliveryStatus.NONE
+            msg.sendingState != null -> MessageDeliveryStatus.NONE
+            msg.id <= lastReadOutbox -> MessageDeliveryStatus.READ
+            else -> MessageDeliveryStatus.SENT
+        }
+
+        val replyPreview = (msg.replyTo as? MessageReplyToMessage)?.let { reply ->
+            val target = synchronized(bucket) { bucket[reply.messageId] }
+            val replySender = when {
+                target?.isOutgoing == true -> "You"
+                target?.senderId is MessageSenderUser -> {
+                    val uid = (target.senderId as MessageSenderUser).userId
+                    usersCache[uid]?.firstName ?: "User"
+                }
+                else -> "Message"
+            }
+            val snippet = reply.quote?.text?.text?.takeIf { it.isNotBlank() }
+                ?: TdlibMapperUtils.previewText(target?.content ?: reply.content)
+                    .ifBlank { "Replied message" }
+            ReplyPreview(
+                messageId = reply.messageId.toString(),
+                senderName = replySender,
+                snippet = snippet
+            )
+        }
+
+        val forwardedFrom = msg.forwardInfo?.let { info ->
+            when (val origin = info.origin) {
+                is MessageOriginUser -> usersCache[origin.senderUserId]?.firstName ?: "Forwarded user"
+                is MessageOriginChat -> chatTitlesCache[origin.senderChatId] ?: "Channel"
+                is MessageOriginHiddenUser -> origin.senderName
+                else -> "Forwarded"
+            }
+        }
+
+        val reactions = msg.interactionInfo?.reactions?.reactions
+            ?.mapNotNull { reaction ->
+                val emoji = (reaction.type as? ReactionTypeEmoji)?.emoji ?: return@mapNotNull null
+                MessageReaction(
+                    emoji = emoji,
+                    count = reaction.totalCount,
+                    isSelectedByMe = reaction.isChosen
+                )
+            }
+            .orEmpty()
+
+        return ChatMessage(
+            id = msg.id.toString(),
+            chatId = chatId.toString(),
+            senderName = senderName,
+            senderColorHex = senderColor,
+            isFromMe = msg.isOutgoing,
+            timestamp = TdlibMapperUtils.formatMessageTime(msg.date),
+            dateGroup = TdlibMapperUtils.formatDateGroup(msg.date),
+            content = mapContent(msg.content),
+            deliveryStatus = deliveryStatus,
+            isEdited = msg.editDate > 0,
+            isPinned = msg.isPinned,
+            forwardedFrom = forwardedFrom,
+            replyTo = replyPreview,
+            reactions = reactions,
+            selfDestructDurationSeconds = msg.selfDestructIn.toInt().coerceAtLeast(0)
+        )
+    }
+
+    private fun mapContent(content: dev.g000sha256.tdl.dto.MessageContent): MessageContent {
+        return when (content) {
+            is MessageText -> MessageContent.Text(content.text.text)
+
+            is MessagePhoto -> MessageContent.Photo(
+                title = "Photo",
+                caption = content.caption.text,
+                gradientStartHex = 0xFF006494L,
+                gradientEndHex = 0xFF475D92L
+            )
+
+            is MessageDocument -> MessageContent.Document(
+                fileName = content.document.fileName.ifBlank { "Document" },
+                fileSize = TdlibMapperUtils.formatFileSize(content.document.document.expectedSize),
+                mimeLabel = content.document.mimeType.substringAfter("/", "FILE").uppercase().take(6)
+            )
+
+            is MessageVoiceNote -> {
+                val rawWave = content.voiceNote.waveform
+                val bars = if (rawWave.isNotEmpty()) {
+                    List(24) { idx ->
+                        val b = rawWave[(idx * rawWave.size) / 24].toInt() and 0xFF
+                        ((b / 255f) * 0.8f + 0.15f).coerceIn(0.15f, 0.95f)
+                    }
+                } else {
+                    List(24) { idx -> 0.25f + (abs(idx - 12) % 5) * 0.12f }
+                }
+                MessageContent.VoiceNote(
+                    durationSeconds = content.voiceNote.duration.coerceAtLeast(1),
+                    waveform = bars
+                )
+            }
+
+            is MessagePoll -> MessageContent.Poll(
+                question = content.poll.question.text,
+                options = content.poll.options.mapIndexed { idx, opt ->
+                    PollOption(
+                        id = idx.toString(),
+                        text = opt.text.text,
+                        votes = opt.voterCount
+                    )
+                },
+                isAnonymous = content.poll.isAnonymous,
+                selectedOptionId = content.poll.options.indexOfFirst { it.isChosen }
+                    .takeIf { it >= 0 }
+                    ?.toString()
+            )
+
+            is MessageLocation -> MessageContent.Location(
+                placeName = "Shared Location",
+                address = "${String.format(Locale.US, "%.4f", content.location.latitude)}, ${String.format(Locale.US, "%.4f", content.location.longitude)}"
+            )
+
+            is MessageVenue -> MessageContent.Location(
+                placeName = content.venue.title,
+                address = content.venue.address
+            )
+
+            else -> MessageContent.Text(TdlibMapperUtils.previewText(content))
+        }
+    }
+
+    override fun sendTextMessage(
+        chatId: String,
+        text: String,
+        replyTo: ReplyPreview?,
+        isSilent: Boolean,
+        selfDestructSeconds: Int
+    ): ChatMessage {
+        val numericChatId = chatId.toLongOrNull()
+        val trimmed = text.trim()
+        val optimistic = ChatMessage(
+            id = "pending_${System.nanoTime()}",
+            chatId = chatId,
+            senderName = "You",
+            senderColorHex = 0xFF006494L,
+            isFromMe = true,
+            timestamp = timeFormatter.format(Date()),
+            dateGroup = "Today",
+            content = MessageContent.Text(trimmed),
+            deliveryStatus = MessageDeliveryStatus.SENT,
+            isSilent = isSilent,
+            replyTo = replyTo
+        )
+        if (numericChatId != null && trimmed.isNotEmpty()) {
+            scope.launch {
+                val client = tdlibManager.currentClientOrNull() ?: return@launch
+                val replyId = replyTo?.messageId?.toLongOrNull()
+                val replyObj = replyId?.let {
+                    InputMessageReplyToMessage(
+                        messageId = it,
+                        quote = null,
+                        checklistTaskId = 0,
+                        pollOptionId = ""
+                    )
+                }
+                val options = if (isSilent) {
+                    MessageSendOptions(
+                        suggestedPostInfo = null,
+                        disableNotification = true,
+                        fromBackground = false,
+                        protectContent = false,
+                        allowPaidBroadcast = false,
+                        paidMessageStarCount = 0L,
+                        updateOrderOfInstalledStickerSets = false,
+                        schedulingState = null,
+                        effectId = 0L,
+                        sendingId = 0,
+                        onlyPreview = false
+                    )
+                } else null
+                val res = client.sendMessage(
+                    chatId = numericChatId,
+                    topicId = null,
+                    replyTo = replyObj,
+                    options = options,
+                    replyMarkup = null,
+                    inputMessageContent = InputMessageText(
+                        text = FormattedText(trimmed, emptyArray()),
+                        linkPreviewOptions = null,
+                        clearDraft = true
+                    )
+                )
+                if (res is TdlResult.Success) {
+                    storeRawMessages(numericChatId, listOf(res.result))
+                }
+            }
+        }
+        return optimistic
+    }
+
+    override fun sendContentMessage(
+        chatId: String,
+        content: MessageContent,
+        replyTo: ReplyPreview?,
+        forwardedFrom: String?,
+        selfDestructSeconds: Int
+    ): ChatMessage {
+        val summary = when (content) {
+            is MessageContent.Text -> content.text
+            is MessageContent.Photo -> if (content.caption.isNotBlank()) content.caption else "📷 ${content.title}"
+            is MessageContent.Document -> "📄 ${content.fileName}"
+            is MessageContent.VoiceNote -> "🎤 Voice note (${content.durationSeconds}s)"
+            is MessageContent.Poll -> "📊 ${content.question}"
+            is MessageContent.Location -> "📍 ${content.placeName} (${content.address})"
+        }
+        return sendTextMessage(chatId, summary, replyTo, isSilent = false, selfDestructSeconds = selfDestructSeconds)
+    }
+
+    override fun receiveSimulatedReply(
+        chatId: String,
+        senderName: String,
+        senderColorHex: Long,
+        text: String,
+        selfDestructSeconds: Int
+    ): ChatMessage {
+        return ChatMessage(
+            id = "noop_${System.nanoTime()}",
+            chatId = chatId,
+            senderName = senderName,
+            senderColorHex = senderColorHex,
+            isFromMe = false,
+            timestamp = timeFormatter.format(Date()),
+            content = MessageContent.Text(text)
+        )
+    }
+
+    override fun editMessage(chatId: String, messageId: String, newText: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val mid = messageId.toLongOrNull() ?: return
+        scope.launch {
+            val res = tdlibManager.currentClientOrNull()?.editMessageText(
+                chatId = cid,
+                messageId = mid,
+                replyMarkup = null,
+                inputMessageContent = InputMessageText(
+                    text = FormattedText(newText.trim(), emptyArray()),
+                    linkPreviewOptions = null,
+                    clearDraft = false
+                )
+            )
+            if (res is TdlResult.Success) {
+                storeRawMessages(cid, listOf(res.result))
+            }
+        }
+    }
+
+    override fun deleteMessages(chatId: String, messageIds: Set<String>) {
+        val cid = chatId.toLongOrNull() ?: return
+        val ids = messageIds.mapNotNull { it.toLongOrNull() }.toLongArray()
+        if (ids.isEmpty()) return
+        scope.launch {
+            tdlibManager.currentClientOrNull()?.deleteMessages(
+                chatId = cid,
+                messageIds = ids,
+                revoke = true
+            )
+        }
+    }
+
+    override fun toggleReaction(chatId: String, messageId: String, emoji: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val mid = messageId.toLongOrNull() ?: return
+        val currentlyChosen = mappedMessagesByChat.value[cid]
+            ?.firstOrNull { it.id == messageId }
+            ?.reactions
+            ?.firstOrNull { it.emoji == emoji }
+            ?.isSelectedByMe == true
+        scope.launch {
+            val client = tdlibManager.currentClientOrNull() ?: return@launch
+            val reaction = ReactionTypeEmoji(emoji)
+            if (currentlyChosen) {
+                client.removeMessageReaction(cid, mid, reaction)
+            } else {
+                client.addMessageReaction(
+                    chatId = cid,
+                    messageId = mid,
+                    reactionType = reaction,
+                    isBig = false,
+                    updateRecentReactions = true
+                )
+            }
+        }
+    }
+
+    override fun togglePinMessage(chatId: String, messageId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val mid = messageId.toLongOrNull() ?: return
+        val currentlyPinned = mappedMessagesByChat.value[cid]
+            ?.firstOrNull { it.id == messageId }
+            ?.isPinned == true
+        scope.launch {
+            val client = tdlibManager.currentClientOrNull() ?: return@launch
+            if (currentlyPinned) {
+                client.unpinChatMessage(cid, mid)
+            } else {
+                client.pinChatMessage(cid, mid, disableNotification = false, onlyForSelf = false)
+            }
+        }
+    }
+
+    override fun votePoll(chatId: String, messageId: String, optionId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val mid = messageId.toLongOrNull() ?: return
+        val optionIndex = optionId.toIntOrNull() ?: return
+        scope.launch {
+            tdlibManager.currentClientOrNull()?.setPollAnswer(cid, mid, intArrayOf(optionIndex))
+        }
+    }
+
+    override fun markAllIncomingRead(chatId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        val incomingIds = mappedMessagesByChat.value[cid]
+            ?.filter { !it.isFromMe }
+            ?.mapNotNull { it.id.toLongOrNull() }
+            ?.toLongArray()
+            ?: return
+        if (incomingIds.isEmpty()) return
+        scope.launch {
+            tdlibManager.currentClientOrNull()?.viewMessages(cid, incomingIds, null, true)
+        }
+    }
+
+    override fun clearHistory(chatId: String) {
+        val cid = chatId.toLongOrNull() ?: return
+        scope.launch {
+            tdlibManager.currentClientOrNull()?.deleteChatHistory(
+                chatId = cid,
+                removeFromChatList = false,
+                revoke = false
+            )
+        }
+    }
+
+    private fun Message.copyWith(
+        content: dev.g000sha256.tdl.dto.MessageContent = this.content,
+        interactionInfo: dev.g000sha256.tdl.dto.MessageInteractionInfo? = this.interactionInfo
+    ): Message = Message(
+        id = id,
+        senderId = senderId,
+        receiverId = receiverId,
+        chatId = chatId,
+        sendingState = sendingState,
+        schedulingState = schedulingState,
+        isOutgoing = isOutgoing,
+        isPinned = isPinned,
+        isFromOffline = isFromOffline,
+        canBeSaved = canBeSaved,
+        hasTimestampedMedia = hasTimestampedMedia,
+        isChannelPost = isChannelPost,
+        isPaidStarSuggestedPost = isPaidStarSuggestedPost,
+        isPaidGramSuggestedPost = isPaidGramSuggestedPost,
+        containsUnreadMention = containsUnreadMention,
+        containsUnreadPollVotes = containsUnreadPollVotes,
+        date = date,
+        editDate = editDate,
+        forwardInfo = forwardInfo,
+        importInfo = importInfo,
+        interactionInfo = interactionInfo,
+        unreadReactions = unreadReactions,
+        factCheck = factCheck,
+        suggestedPostInfo = suggestedPostInfo,
+        replyTo = replyTo,
+        topicId = topicId,
+        selfDestructType = selfDestructType,
+        selfDestructIn = selfDestructIn,
+        autoDeleteIn = autoDeleteIn,
+        viaBotUserId = viaBotUserId,
+        guestBotCallerId = guestBotCallerId,
+        senderBusinessBotUserId = senderBusinessBotUserId,
+        senderBoostCount = senderBoostCount,
+        senderTag = senderTag,
+        paidMessageStarCount = paidMessageStarCount,
+        authorSignature = authorSignature,
+        mediaAlbumId = mediaAlbumId,
+        effectId = effectId,
+        restrictionInfo = restrictionInfo,
+        summaryLanguageCode = summaryLanguageCode,
+        content = content,
+        ephemeralContent = ephemeralContent,
+        replyMarkup = replyMarkup,
+        ephemeralMessageId = ephemeralMessageId,
+        chatInstance = chatInstance
+    )
+}

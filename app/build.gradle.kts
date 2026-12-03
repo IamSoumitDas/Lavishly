@@ -1,6 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use(::load)
+    }
+}
+
+fun readConfigSecret(key: String): String {
+    val fromEnv = providers.environmentVariable(key).orNull?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return localProps.getProperty(key)?.trim().orEmpty()
 }
 
 fun versionCodeFromVersionName(rawVersion: String): Int? {
@@ -33,6 +48,13 @@ android {
             ?.toIntOrNull()
         versionCode = envVersionCode ?: envVersionName?.let(::versionCodeFromVersionName) ?: 1
         versionName = envVersionName ?: "1.0"
+
+        val telegramApiId = readConfigSecret("TELEGRAM_API_ID").toIntOrNull() ?: 0
+        val telegramApiHash = readConfigSecret("TELEGRAM_API_HASH")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("int", "TELEGRAM_API_ID", telegramApiId.toString())
+        buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -67,6 +89,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -82,6 +105,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.tdl.coroutines)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

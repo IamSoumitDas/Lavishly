@@ -718,6 +718,7 @@ class ChatDetailViewModel(
     }
 
     private fun maybeSimulatePartnerReply(chat: ChatItem, userPrompt: String) {
+        if (!messagesRepository.supportsSimulatedReplies) return
         if (chat.chatType == ChatType.SAVED_MESSAGES || chat.chatType == ChatType.CHANNEL) return
         replySimulationJob?.cancel()
         replySimulationJob = viewModelScope.launch {

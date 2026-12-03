@@ -4,12 +4,13 @@ on:
   push:
     tags:
       - 'v*'
+      - '[0-9]*'
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag (e.g. v1.1.0)'
+        description: 'Release tag (e.g. 1.0.0 or v1.0.0)'
         required: true
-        default: 'v1.1.0'
+        default: '1.0.0'
 
 permissions:
   contents: write
@@ -21,6 +22,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.inputs.tag_name || github.ref }}
           fetch-depth: 0
 
       - name: Set up JDK 21
@@ -67,6 +69,8 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           APP_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: ./gradlew assembleRelease
 
       - name: Prepare release APK asset

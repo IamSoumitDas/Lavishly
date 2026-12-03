@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,20 +20,27 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,10 +48,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +76,13 @@ fun LoginRoute(
     onSkipToHomePreview: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.authStep) {
+        val authenticated = uiState.authStep as? AuthStep.Authenticated
+        if (authenticated != null) {
+            onAuthenticated(authenticated)
+        }
+    }
 
     LoginScreen(
         uiState = uiState,
@@ -93,7 +110,12 @@ fun LoginRoute(
         onProceedToChats = {
             (uiState.authStep as? AuthStep.Authenticated)?.let(onAuthenticated)
         },
-        onSkipToHomePreview = onSkipToHomePreview
+        onSkipToHomePreview = onSkipToHomePreview,
+        onOpenApiSetup = viewModel::openApiSetupDialog,
+        onDismissApiSetup = viewModel::dismissApiSetupDialog,
+        onApiIdChange = viewModel::onApiIdInputChanged,
+        onApiHashChange = viewModel::onApiHashInputChanged,
+        onSaveApiCredentials = viewModel::saveApiCredentials
     )
 }
 
@@ -123,7 +145,12 @@ fun LoginScreen(
     onCompleteRegistration: () -> Unit,
     onSignOut: () -> Unit,
     onProceedToChats: () -> Unit,
-    onSkipToHomePreview: () -> Unit = {}
+    onSkipToHomePreview: () -> Unit = {},
+    onOpenApiSetup: () -> Unit = {},
+    onDismissApiSetup: () -> Unit = {},
+    onApiIdChange: (String) -> Unit = {},
+    onApiHashChange: (String) -> Unit = {},
+    onSaveApiCredentials: () -> Unit = {}
 ) {
     val canGoBack = uiState.authStep !is AuthStep.PhoneInput &&
         uiState.authStep !is AuthStep.Authenticated
@@ -192,6 +219,49 @@ fun LoginScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                if (uiState.hasTelegramCredentials) {
+                                    AssistChip(
+                                        onClick = {},
+                                        enabled = false,
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.VerifiedUser,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text("Live Telegram TDLib Connected") }
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Key,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = "Demo OTP mode active. Connect your my.telegram.org keys to receive real OTPs.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(onClick = onOpenApiSetup) {
+                                                Text("Connect")
+                                            }
+                                        }
+                                    }
+                                }
                                 PhoneInputStep(
                                     selectedCountry = uiState.selectedCountry,
                                     phoneNumber = uiState.phoneNumber,
@@ -291,6 +361,54 @@ fun LoginScreen(
             onDismiss = onDismissCountryPicker
         )
     }
+
+    if (uiState.isApiSetupDialogOpen) {
+        AlertDialog(
+            onDismissRequest = onDismissApiSetup,
+            title = { Text("Connect Telegram API") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Enter your api_id and api_hash from my.telegram.org. They stay stored locally on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = uiState.apiIdInput,
+                        onValueChange = onApiIdChange,
+                        label = { Text("API ID") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = uiState.apiHashInput,
+                        onValueChange = onApiHashChange,
+                        label = { Text("API Hash") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!uiState.apiSetupError.isNullOrBlank()) {
+                        Text(
+                            text = uiState.apiSetupError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = onSaveApiCredentials) {
+                    Text("Save & Connect")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissApiSetup) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -331,7 +449,7 @@ private fun AuthenticatedSuccessCard(
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
-                text = "Login complete! Ready to build the Chats screen next.",
+                text = "Connected! Opening your chats...",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

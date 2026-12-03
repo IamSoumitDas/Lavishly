@@ -13,6 +13,9 @@ import java.util.Locale
 import java.util.UUID
 
 interface ChatMessagesRepository {
+    val supportsSimulatedReplies: Boolean
+        get() = true
+
     fun observeMessages(chat: ChatItem): Flow<List<ChatMessage>>
     fun sendTextMessage(
         chatId: String,

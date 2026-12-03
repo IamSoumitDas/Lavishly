@@ -34,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,15 +62,36 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appContainer = (application as LavishlyApplication).appContainer
+        val viewModelFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return when (modelClass) {
+                    LoginViewModel::class.java -> LoginViewModel(
+                        authRepository = appContainer.authRepository,
+                        hasCredentialsFlow = appContainer.hasTelegramCredentials,
+                        onSaveTelegramCredentials = appContainer::saveRuntimeTelegramCredentials
+                    ) as T
+                    ChatsViewModel::class.java -> ChatsViewModel(
+                        repository = appContainer.chatsRepository
+                    ) as T
+                    ChatDetailViewModel::class.java -> ChatDetailViewModel(
+                        messagesRepository = appContainer.chatMessagesRepository
+                    ) as T
+                    else -> super.create(modelClass)
+                }
+            }
+        }
+
         setContent {
             val systemDark = isSystemInDarkTheme()
 
             var enteredHomeSession by remember { mutableStateOf<AuthStep.Authenticated?>(null) }
             var activeChatId by remember { mutableStateOf<String?>(null) }
 
-            val loginViewModel: LoginViewModel = viewModel()
-            val chatsViewModel: ChatsViewModel = viewModel()
-            val chatDetailViewModel: ChatDetailViewModel = viewModel()
+            val loginViewModel: LoginViewModel = viewModel(factory = viewModelFactory)
+            val chatsViewModel: ChatsViewModel = viewModel(factory = viewModelFactory)
+            val chatDetailViewModel: ChatDetailViewModel = viewModel(factory = viewModelFactory)
             val settingsViewModel: SettingsViewModel = viewModel()
             val callViewModel: CallViewModel = viewModel()
             val updaterViewModel: AppUpdaterViewModel = viewModel()
@@ -190,6 +213,7 @@ class MainActivity : ComponentActivity() {
                                     LoginRoute(
                                         viewModel = loginViewModel,
                                         onAuthenticated = { authenticated ->
+                                            appContainer.setDemoMode(false)
                                             settingsViewModel.syncFromAuth(
                                                 displayName = authenticated.userDisplayName,
                                                 phoneNumber = authenticated.phoneNumber,
@@ -198,6 +222,7 @@ class MainActivity : ComponentActivity() {
                                             enteredHomeSession = authenticated
                                         },
                                         onSkipToHomePreview = {
+                                            appContainer.setDemoMode(true)
                                             val demo = AuthStep.Authenticated(
                                                 userDisplayName = "Soumit",
                                                 phoneNumber = "+1 202 555 0143"
