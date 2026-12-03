@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Lavishly</string>
+    <string name="login_hero_title">Welcome to Lavishly</string>
+    <string name="login_hero_subtitle">Fast, expressive messaging powered by Material You</string>
+    <string name="login_phone_title">Your Phone Number</string>
+    <string name="login_phone_subtitle">Confirm your country code and enter your phone number.</string>
+    <string name="login_qr_title">Scan QR Code</string>
+    <string name="login_qr_subtitle">Open Telegram on your phone &gt; Settings &gt; Devices &gt; Link Desktop Device.</string>
+    <string name="login_otp_title">Enter Code</string>
+    <string name="login_2fa_title">Two-Step Verification</string>
+    <string name="login_signup_title">Your Profile</string>
+</resources>

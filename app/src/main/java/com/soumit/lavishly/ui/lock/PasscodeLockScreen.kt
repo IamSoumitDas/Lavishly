@@ -1,0 +1,371 @@
+package com.soumit.lavishly.ui.lock
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.soumit.lavishly.ui.theme.LavishlyTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+
+enum class PasscodeMode {
+    UNLOCK,
+    CREATE
+}
+
+@Composable
+fun PasscodeLockScreen(
+    mode: PasscodeMode,
+    expectedPin: String = "1234",
+    biometricEnabled: Boolean = true,
+    onUnlocked: () -> Unit = {},
+    onPinCreated: (String) -> Unit = {},
+    onCancelSetup: () -> Unit = {},
+    onSignOut: () -> Unit = {}
+) {
+    var enteredPin by remember(mode) { mutableStateOf("") }
+    var firstStepPin by remember(mode) { mutableStateOf<String?>(null) }
+    var errorMessage by remember(mode) { mutableStateOf<String?>(null) }
+    val shakeOffset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+
+    fun triggerErrorShake(message: String) {
+        errorMessage = message
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        scope.launch {
+            val offsets = listOf(-18f, 18f, -12f, 12f, -6f, 6f, 0f)
+            for (target in offsets) {
+                shakeOffset.animateTo(target, animationSpec = tween(45))
+            }
+            delay(250.milliseconds)
+            enteredPin = ""
+        }
+    }
+
+    LaunchedEffect(enteredPin) {
+        if (enteredPin.length == 4) {
+            when (mode) {
+                PasscodeMode.UNLOCK -> {
+                    if (enteredPin == expectedPin) {
+                        onUnlocked()
+                    } else {
+                        triggerErrorShake("Incorrect passcode. Try again.")
+                    }
+                }
+
+                PasscodeMode.CREATE -> {
+                    val first = firstStepPin
+                    if (first == null) {
+                        delay(160)
+                        firstStepPin = enteredPin
+                        enteredPin = ""
+                        errorMessage = null
+                    } else if (enteredPin == first) {
+                        delay(140)
+                        onPinCreated(enteredPin)
+                    } else {
+                        firstStepPin = null
+                        triggerErrorShake("Passcodes didn't match. Start over.")
+                    }
+                }
+            }
+        }
+    }
+
+    val title = when (mode) {
+        PasscodeMode.UNLOCK -> "Lavishly Locked"
+        PasscodeMode.CREATE -> if (firstStepPin == null) "Set a Passcode" else "Confirm Passcode"
+    }
+    val subtitle = when (mode) {
+        PasscodeMode.UNLOCK -> "Enter your 4-digit passcode (default: $expectedPin)"
+        PasscodeMode.CREATE -> if (firstStepPin == null) {
+            "Choose a 4-digit PIN to protect your chats"
+        } else {
+            "Re-enter your 4-digit PIN to confirm"
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (mode == PasscodeMode.CREATE) {
+                IconButton(
+                    onClick = onCancelSetup,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel passcode setup")
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.size(68.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // 4-dot PIN indicator
+                Row(
+                    modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(4) { index ->
+                        val filled = index < enteredPin.length
+                        val dotColor by animateColorAsState(
+                            targetValue = when {
+                                errorMessage != null -> MaterialTheme.colorScheme.error
+                                filled -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.outlineVariant
+                            },
+                            label = "pinDotColor"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(if (filled) 16.dp else 14.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                }
+
+                Box(modifier = Modifier.height(22.dp), contentAlignment = Alignment.Center) {
+                    errorMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                // Keypad
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val rows = listOf(
+                        listOf("1", "2", "3"),
+                        listOf("4", "5", "6"),
+                        listOf("7", "8", "9")
+                    )
+                    rows.forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                            row.forEach { digit ->
+                                KeypadDigitButton(
+                                    digit = digit,
+                                    onClick = {
+                                        if (enteredPin.length < 4) {
+                                            errorMessage = null
+                                            enteredPin += digit
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                        if (mode == PasscodeMode.UNLOCK && biometricEnabled) {
+                            KeypadActionButton(
+                                onClick = onUnlocked,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Fingerprint,
+                                    contentDescription = "Unlock with Biometrics",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.size(76.dp))
+                        }
+
+                        KeypadDigitButton(
+                            digit = "0",
+                            onClick = {
+                                if (enteredPin.length < 4) {
+                                    errorMessage = null
+                                    enteredPin += "0"
+                                }
+                            }
+                        )
+
+                        KeypadActionButton(
+                            onClick = {
+                                if (enteredPin.isNotEmpty()) {
+                                    enteredPin = enteredPin.dropLast(1)
+                                }
+                            },
+                            containerColor = Color.Transparent
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                contentDescription = "Backspace",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (mode == PasscodeMode.UNLOCK) {
+                    TextButton(onClick = onSignOut) {
+                        Text("Forgot passcode? Sign out")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeypadDigitButton(
+    digit: String,
+    onClick: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    Surface(
+        modifier = Modifier
+            .size(76.dp)
+            .clip(CircleShape)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 1.dp
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = digit,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeypadActionButton(
+    onClick: () -> Unit,
+    containerColor: Color,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .size(76.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = containerColor
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun PasscodeLockPreview() {
+    LavishlyTheme(dynamicColor = false) {
+        PasscodeLockScreen(
+            mode = PasscodeMode.UNLOCK,
+            expectedPin = "1234",
+            biometricEnabled = true
+        )
+    }
+}
