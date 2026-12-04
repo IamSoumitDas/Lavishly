@@ -32,7 +32,9 @@ fun versionCodeFromVersionName(rawVersion: String): Int? {
 android {
     namespace = "com.soumit.lavishly"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
@@ -106,6 +108,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.backdrop)
     implementation(libs.coil.compose)
     implementation(libs.tdl.coroutines)
     implementation(libs.zxing.core)

@@ -120,7 +120,7 @@ import kotlin.math.roundToInt
 fun DateGroupHeader(
     dateLabel: String,
     palette: ChatColorPalette? = null,
-    bubbleStyle: BubbleStyle = BubbleStyle.WHATSAPP_TOP_TAIL,
+    bubbleStyle: BubbleStyle = BubbleStyle.TELEGRAM_BOTTOM_TAIL,
     hairlineBorders: Boolean = false,
     isCompact: Boolean = false
 ) {

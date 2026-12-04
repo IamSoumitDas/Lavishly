@@ -37,7 +37,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,8 +44,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.soumit.lavishly.data.auth.AuthStep
+import com.soumit.lavishly.ui.components.ExpressiveSubtitleTopBar
+import com.soumit.lavishly.ui.components.ExpressiveTooltipIconButton
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
 import com.soumit.lavishly.ui.login.components.CountryPickerBottomSheet
 import com.soumit.lavishly.ui.login.components.EmailAddressStep
 import com.soumit.lavishly.ui.login.components.EmailCodeStep
@@ -156,6 +156,16 @@ fun LoginScreen(
 ) {
     val canGoBack = uiState.authStep !is AuthStep.PhoneInput &&
         uiState.authStep !is AuthStep.Authenticated
+    val stepSubtitle = when (uiState.authStep) {
+        is AuthStep.PhoneInput -> "Telegram cloud sign-in"
+        is AuthStep.QrCodeWaiting -> "Link with QR code"
+        is AuthStep.WaitCode -> "Enter verification code"
+        is AuthStep.WaitEmailAddress -> "Email setup"
+        is AuthStep.WaitEmailCode -> "Verify your email"
+        is AuthStep.WaitPassword -> "Two-step verification"
+        is AuthStep.WaitRegistration -> "Create your profile"
+        is AuthStep.Authenticated -> "Connected"
+    }
 
     BackHandler(enabled = canGoBack) {
         onSwitchToPhone()
@@ -163,45 +173,50 @@ fun LoginScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            if (canGoBack) {
-                TopAppBar(
-                    title = { Text("Lavishly") },
-                    navigationIcon = {
-                        IconButton(onClick = onSwitchToPhone) {
+            ExpressiveSubtitleTopBar(
+                title = "Lavishly",
+                subtitle = stepSubtitle,
+                navigationIcon = {
+                    if (canGoBack) {
+                        ExpressiveTooltipIconButton(
+                            tooltipText = "Back to phone sign-in",
+                            onClick = onSwitchToPhone
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back to phone sign-in"
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent
-                    )
-                )
-            }
+                    }
+                }
+            )
         }
     ) { innerPadding ->
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding(),
-            contentAlignment = Alignment.TopCenter
+                .padding(top = innerPadding.calculateTopPadding()),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            color = MaterialTheme.colorScheme.surface
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .imePadding(),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (!canGoBack) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
 
                 LoginHeroCard(authStep = uiState.authStep)
 
@@ -371,6 +386,7 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+        }
     }
 
     if (uiState.isCountrySheetVisible) {
@@ -497,14 +513,14 @@ private fun AuthenticatedSuccessCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
-                onClick = onProceedToChats,
+                onClick = rememberHapticOnClick(onProceedToChats),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Text("Continue")
             }
             OutlinedButton(
-                onClick = onSignOut,
+                onClick = rememberHapticOnClick(onSignOut),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) {

@@ -57,6 +57,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.soumit.lavishly.data.updater.AppReleaseInfo
 import com.soumit.lavishly.data.updater.UpdaterStatus
+import com.soumit.lavishly.ui.components.ExpressiveCardData
+import com.soumit.lavishly.ui.components.ExpressiveOverviewCard
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -67,74 +71,23 @@ fun UpdateAvailableHomeBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onOpenUpdater),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(42.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Lavishly ${release.tagName} available",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "Tap to view changelog & install update",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            FilledTonalButton(
-                onClick = onOpenUpdater,
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Update")
-            }
-
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss update banner",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
+    ExpressiveOverviewCard(
+        data = ExpressiveCardData(
+            title = "App Update",
+            headline = "Lavishly ${release.tagName}",
+            subhead = "New release available • Tap to view changelog & install",
+            icon = Icons.Rounded.SystemUpdate,
+            backgroundIcon = Icons.Rounded.RocketLaunch,
+            badges = listOf(
+                release.formattedSize(),
+                release.publishedAt.ifBlank { "GitHub Release" }
+            ),
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            onHelpClick = onDismiss,
+            onClick = onOpenUpdater
+        ),
+        modifier = modifier.padding(horizontal = 16.dp)
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -157,7 +110,8 @@ fun AppUpdaterModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         AppUpdaterSheetBody(
             uiState = uiState,

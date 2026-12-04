@@ -29,8 +29,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 enum class BubbleStyle(val label: String) {
-    WHATSAPP_TOP_TAIL("WhatsApp Tail"),
     TELEGRAM_BOTTOM_TAIL("Telegram Tail"),
+    CLASSIC_TOP_TAIL("Top Tail"),
     PUFFY_CLOUD("Puffy"),
     FLUFFY_CLOUD("Fluffy Cloud"),
     THOUGHT_CLOUD("Thought Cloud"),
@@ -53,11 +53,6 @@ enum class WallpaperPattern(val label: String) {
     STARS("Stars"),
     CLOUDS("Clouds"),
     GRID("Grid")
-}
-
-enum class ChatLayoutMode(val label: String, val subtitle: String) {
-    TELEGRAM("Telegram", "Unified input bar • Call/Search & More"),
-    WHATSAPP("WhatsApp", "Split pill + Camera & FAB • Video/Call & More")
 }
 
 enum class ChatDensity(val label: String) {
@@ -106,11 +101,11 @@ enum class ChatColorConcept(
     val category: ChatThemeCategory,
     val defaultConfig: ChatThemeConfig
 ) {
-    WHATSAPP_EMERALD(
+    EMERALD_CLASSIC(
         displayName = "Emerald Classic",
         category = ChatThemeCategory.CLASSIC,
         defaultConfig = ChatThemeConfig(
-            bubbleStyle = BubbleStyle.WHATSAPP_TOP_TAIL,
+            bubbleStyle = BubbleStyle.CLASSIC_TOP_TAIL,
             bubbleFill = BubbleFillMode.SOFT_TINT,
             wallpaper = WallpaperPattern.DOTS
         )
@@ -177,7 +172,7 @@ enum class ChatColorConcept(
         displayName = "Material You",
         category = ChatThemeCategory.CLASSIC,
         defaultConfig = ChatThemeConfig(
-            bubbleStyle = BubbleStyle.SQUIRCLE,
+            bubbleStyle = BubbleStyle.TELEGRAM_BOTTOM_TAIL,
             bubbleFill = BubbleFillMode.SOFT_TINT,
             wallpaper = WallpaperPattern.NONE
         )
@@ -328,7 +323,7 @@ enum class ChatColorConcept(
             )
         }
 
-        WHATSAPP_EMERALD -> if (dark) {
+        EMERALD_CLASSIC -> if (dark) {
             ChatColorPalette(
                 canvasBg = Color(0xFF0B141A),
                 patternTint = Color(0xFF182229),
@@ -1002,7 +997,7 @@ fun bubbleShapeFor(
     density: Density,
     cornerRadiusDp: Int = 18
 ): Shape = when (style) {
-    BubbleStyle.WHATSAPP_TOP_TAIL -> if (isFromMe) {
+    BubbleStyle.CLASSIC_TOP_TAIL -> if (isFromMe) {
         RoundedCornerShape(
             topStart = 12.dp,
             topEnd = if (isFirstInGroup) 3.dp else 7.dp,

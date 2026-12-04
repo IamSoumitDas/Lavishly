@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +67,8 @@ import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.chats.MessageDeliveryStatus
 import com.soumit.lavishly.ui.components.TelegramAvatar
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.hapticCombinedClickable
 import com.soumit.lavishly.ui.secret.SecretEmerald
 import com.soumit.lavishly.ui.secret.formatTimerLabel
 import com.soumit.lavishly.ui.theme.ChatColorPalette
@@ -98,7 +98,7 @@ fun ArchivedChatsExpandableCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = containerColor,
         border = BorderStroke(
             0.75.dp,
@@ -109,7 +109,7 @@ fun ArchivedChatsExpandableCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand)
+                    .hapticClickable(onClick = onToggleExpand)
                     .padding(horizontal = 14.dp, vertical = if (isCompact) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -216,7 +216,7 @@ fun ExpressiveChatCard(
         palette?.topBarContent ?: MaterialTheme.colorScheme.onSurface
     }
     val metaColor = palette?.mutedMeta ?: MaterialTheme.colorScheme.onSurfaceVariant
-    val cardShape = RoundedCornerShape(if (isCompact) 16.dp else 20.dp)
+    val cardShape = RoundedCornerShape(if (isCompact) 18.dp else 24.dp)
     val cardBg = if (palette != null) {
         if (chat.isPinned) palette.topBarBg else containerColor
     } else {
@@ -227,7 +227,7 @@ fun ExpressiveChatCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .combinedClickable(
+            .hapticCombinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
@@ -582,8 +582,8 @@ fun ChatQuickActionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         ChatQuickActionsSheetContent(
             chat = chat,
@@ -705,7 +705,7 @@ private fun SheetActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .hapticClickable(onClick = onClick),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(16.dp)
     ) {
@@ -739,8 +739,8 @@ fun ComposeNewChatSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         ComposeNewChatSheetContent(
             contacts = contacts,
@@ -792,7 +792,7 @@ internal fun ComposeNewChatSheetContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onContactSelected(contact) },
+                        .hapticClickable { onContactSelected(contact) },
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
@@ -845,7 +845,7 @@ private fun ComposeShortcutPill(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .hapticClickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     ) {

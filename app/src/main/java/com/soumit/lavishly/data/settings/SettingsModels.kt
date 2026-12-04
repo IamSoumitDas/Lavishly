@@ -7,7 +7,6 @@ import com.soumit.lavishly.ui.theme.BubbleFillMode
 import com.soumit.lavishly.ui.theme.BubbleStyle
 import com.soumit.lavishly.ui.theme.ChatColorConcept
 import com.soumit.lavishly.ui.theme.ChatDensity
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import com.soumit.lavishly.ui.theme.WallpaperPattern
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +23,12 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark")
+}
+
+enum class HapticIntensity(val label: String) {
+    LIGHT("Light"),
+    MEDIUM("Medium"),
+    STRONG("Strong")
 }
 
 data class UserProfile(
@@ -48,16 +53,21 @@ data class AppearancePreferences(
     val dynamicColor: Boolean = true,
     val messageFontSizeSp: Int = 16,
     val bubbleCornerRadiusDp: Int = 22,
-    val chatLayoutMode: ChatLayoutMode = ChatLayoutMode.TELEGRAM,
     val applyThemeAppWide: Boolean = true,
-    val chatColorConcept: ChatColorConcept = ChatColorConcept.WHATSAPP_EMERALD,
+    val chatColorConcept: ChatColorConcept = ChatColorConcept.MATERIAL_YOU,
     val bubbleStyle: BubbleStyle = chatColorConcept.defaultConfig.bubbleStyle,
     val bubbleFillMode: BubbleFillMode = chatColorConcept.defaultConfig.bubbleFill,
     val wallpaperPattern: WallpaperPattern = chatColorConcept.defaultConfig.wallpaper,
     val chatDensity: ChatDensity = chatColorConcept.defaultConfig.density,
     val hairlineBorders: Boolean = chatColorConcept.defaultConfig.hairlineBorders,
     val useTelegramWallpaper: Boolean = true,
-    val selectedTelegramBackgroundId: Long? = null
+    val selectedTelegramBackgroundId: Long? = null,
+    val amoledBlackMode: Boolean = false,
+    val blurEffectsEnabled: Boolean = true,
+    val navBarBlurEnabled: Boolean = true,
+    val floatingNavBarEnabled: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val hapticIntensity: HapticIntensity = HapticIntensity.LIGHT
 )
 
 data class NotificationPreferences(
@@ -130,7 +140,6 @@ interface SettingsRepository {
     fun updateMessageFontSize(sizeSp: Int)
     fun updateBubbleCornerRadius(radiusDp: Int)
     fun selectChatColorConcept(concept: ChatColorConcept, applyDefaultStyle: Boolean = true)
-    fun updateChatLayoutMode(mode: ChatLayoutMode)
     fun updateApplyThemeAppWide(enabled: Boolean)
     fun updateBubbleStyle(style: BubbleStyle)
     fun updateBubbleFillMode(mode: BubbleFillMode)
@@ -139,6 +148,13 @@ interface SettingsRepository {
     fun updateHairlineBorders(enabled: Boolean)
     fun updateUseTelegramWallpaper(enabled: Boolean) {}
     fun selectTelegramBackground(backgroundId: Long?) {}
+    fun updateAmoledBlackMode(enabled: Boolean) {}
+    fun updateBlurEffectsEnabled(enabled: Boolean) {}
+    fun updateNavBarBlurEnabled(enabled: Boolean) {}
+    fun updateFloatingNavBarEnabled(enabled: Boolean) {}
+    fun updateHapticFeedbackEnabled(enabled: Boolean) {}
+    fun updateHapticIntensity(intensity: HapticIntensity) {}
+    fun resetAppearanceToDefaults() {}
     fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences)
     fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences)
     fun setPasscodePin(pin: String)
@@ -269,11 +285,6 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         }
     }
 
-    override fun updateChatLayoutMode(mode: ChatLayoutMode) {
-        prefs.edit { putString(KEY_CHAT_LAYOUT_MODE, mode.name) }
-        _settings.update { it.copy(appearance = it.appearance.copy(chatLayoutMode = mode)) }
-    }
-
     override fun updateApplyThemeAppWide(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_APPLY_THEME_APP_WIDE, enabled) }
         _settings.update { it.copy(appearance = it.appearance.copy(applyThemeAppWide = enabled)) }
@@ -322,6 +333,61 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                 )
             )
         }
+    }
+
+    override fun updateAmoledBlackMode(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_AMOLED_BLACK, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(amoledBlackMode = enabled)) }
+    }
+
+    override fun updateBlurEffectsEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_BLUR_EFFECTS, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(blurEffectsEnabled = enabled)) }
+    }
+
+    override fun updateNavBarBlurEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_NAV_BAR_BLUR, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(navBarBlurEnabled = enabled)) }
+    }
+
+    override fun updateFloatingNavBarEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_FLOATING_NAV_BAR, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(floatingNavBarEnabled = enabled)) }
+    }
+
+    override fun updateHapticFeedbackEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_HAPTIC_ENABLED, enabled) }
+        _settings.update { it.copy(appearance = it.appearance.copy(hapticFeedbackEnabled = enabled)) }
+    }
+
+    override fun updateHapticIntensity(intensity: HapticIntensity) {
+        prefs.edit { putString(KEY_HAPTIC_INTENSITY, intensity.name) }
+        _settings.update { it.copy(appearance = it.appearance.copy(hapticIntensity = intensity)) }
+    }
+
+    override fun resetAppearanceToDefaults() {
+        prefs.edit {
+            remove(KEY_THEME_MODE)
+            remove(KEY_DYNAMIC_COLOR)
+            remove(KEY_FONT_SIZE)
+            remove(KEY_CORNER_RADIUS)
+            remove(KEY_CHAT_COLOR_CONCEPT)
+            remove(KEY_APPLY_THEME_APP_WIDE)
+            remove(KEY_BUBBLE_STYLE)
+            remove(KEY_BUBBLE_FILL_MODE)
+            remove(KEY_WALLPAPER_PATTERN)
+            remove(KEY_CHAT_DENSITY)
+            remove(KEY_HAIRLINE_BORDERS)
+            remove(KEY_USE_TELEGRAM_WALLPAPER)
+            remove(KEY_SELECTED_TELEGRAM_BG_ID)
+            remove(KEY_AMOLED_BLACK)
+            remove(KEY_BLUR_EFFECTS)
+            remove(KEY_NAV_BAR_BLUR)
+            remove(KEY_FLOATING_NAV_BAR)
+            remove(KEY_HAPTIC_ENABLED)
+            remove(KEY_HAPTIC_INTENSITY)
+        }
+        _settings.update { it.copy(appearance = AppearancePreferences()) }
     }
 
     override fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences) {
@@ -456,18 +522,19 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
             !prefs.getString(KEY_PASSCODE_SALT, null).isNullOrBlank()
         val passcodeEnabled = prefs.getBoolean(KEY_PASSCODE_ENABLED, false) && hasPasscodeHash
 
-        val chatColorConceptName = prefs.getString(KEY_CHAT_COLOR_CONCEPT, ChatColorConcept.WHATSAPP_EMERALD.name)
+        val chatColorConceptName = prefs.getString(KEY_CHAT_COLOR_CONCEPT, ChatColorConcept.MATERIAL_YOU.name)
+            ?.let { if (it == "WHATSAPP_EMERALD") ChatColorConcept.EMERALD_CLASSIC.name else it }
         val chatColorConcept = ChatColorConcept.entries.firstOrNull { it.name == chatColorConceptName }
-            ?: ChatColorConcept.WHATSAPP_EMERALD
+            ?: ChatColorConcept.MATERIAL_YOU
         val themeDefaults = chatColorConcept.defaultConfig
 
-        val chatLayoutMode = prefs.getString(KEY_CHAT_LAYOUT_MODE, null)
-            ?.let { name -> ChatLayoutMode.entries.firstOrNull { it.name == name } }
-            ?: ChatLayoutMode.TELEGRAM
         val applyThemeAppWide = prefs.getBoolean(KEY_APPLY_THEME_APP_WIDE, true)
 
         val bubbleStyle = prefs.getString(KEY_BUBBLE_STYLE, null)
-            ?.let { name -> BubbleStyle.entries.firstOrNull { it.name == name } }
+            ?.let { raw ->
+                val normalized = if (raw == "WHATSAPP_TOP_TAIL") BubbleStyle.CLASSIC_TOP_TAIL.name else raw
+                BubbleStyle.entries.firstOrNull { it.name == normalized }
+            }
             ?: themeDefaults.bubbleStyle
         val bubbleFillMode = prefs.getString(KEY_BUBBLE_FILL_MODE, null)
             ?.let { name -> BubbleFillMode.entries.firstOrNull { it.name == name } }
@@ -489,6 +556,14 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         } else {
             null
         }
+        val amoledBlackMode = prefs.getBoolean(KEY_AMOLED_BLACK, false)
+        val blurEffectsEnabled = prefs.getBoolean(KEY_BLUR_EFFECTS, true)
+        val navBarBlurEnabled = prefs.getBoolean(KEY_NAV_BAR_BLUR, true)
+        val floatingNavBarEnabled = prefs.getBoolean(KEY_FLOATING_NAV_BAR, true)
+        val hapticFeedbackEnabled = prefs.getBoolean(KEY_HAPTIC_ENABLED, true)
+        val hapticIntensity = prefs.getString(KEY_HAPTIC_INTENSITY, null)
+            ?.let { name -> HapticIntensity.entries.firstOrNull { it.name == name } }
+            ?: HapticIntensity.LIGHT
 
         return AppSettingsState(
             profile = UserProfile(
@@ -501,7 +576,6 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                 dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
                 messageFontSizeSp = prefs.getInt(KEY_FONT_SIZE, 16).coerceIn(13, 22),
                 bubbleCornerRadiusDp = prefs.getInt(KEY_CORNER_RADIUS, 22).coerceIn(10, 26),
-                chatLayoutMode = chatLayoutMode,
                 applyThemeAppWide = applyThemeAppWide,
                 chatColorConcept = chatColorConcept,
                 bubbleStyle = bubbleStyle,
@@ -510,7 +584,13 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
                 chatDensity = chatDensity,
                 hairlineBorders = hairlineBorders,
                 useTelegramWallpaper = useTelegramWallpaper,
-                selectedTelegramBackgroundId = selectedTelegramBackgroundId
+                selectedTelegramBackgroundId = selectedTelegramBackgroundId,
+                amoledBlackMode = amoledBlackMode,
+                blurEffectsEnabled = blurEffectsEnabled,
+                navBarBlurEnabled = navBarBlurEnabled,
+                floatingNavBarEnabled = floatingNavBarEnabled,
+                hapticFeedbackEnabled = hapticFeedbackEnabled,
+                hapticIntensity = hapticIntensity
             ),
             notifications = NotificationPreferences(
                 privateChats = prefs.getBoolean(KEY_NOTIF_PRIVATE, true),
@@ -563,7 +643,6 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         const val KEY_FONT_SIZE = "appearance_font_size"
         const val KEY_CORNER_RADIUS = "appearance_corner_radius"
         const val KEY_CHAT_COLOR_CONCEPT = "appearance_chat_color_concept"
-        const val KEY_CHAT_LAYOUT_MODE = "appearance_chat_layout_mode"
         const val KEY_APPLY_THEME_APP_WIDE = "appearance_apply_theme_app_wide"
         const val KEY_BUBBLE_STYLE = "appearance_bubble_style"
         const val KEY_BUBBLE_FILL_MODE = "appearance_bubble_fill_mode"
@@ -572,6 +651,12 @@ class LocalSettingsRepository(context: Context) : SettingsRepository {
         const val KEY_HAIRLINE_BORDERS = "appearance_hairline_borders"
         const val KEY_USE_TELEGRAM_WALLPAPER = "appearance_use_telegram_wallpaper"
         const val KEY_SELECTED_TELEGRAM_BG_ID = "appearance_selected_telegram_bg_id"
+        const val KEY_AMOLED_BLACK = "appearance_amoled_black"
+        const val KEY_BLUR_EFFECTS = "appearance_blur_effects"
+        const val KEY_NAV_BAR_BLUR = "appearance_nav_bar_blur"
+        const val KEY_FLOATING_NAV_BAR = "appearance_floating_nav_bar"
+        const val KEY_HAPTIC_ENABLED = "appearance_haptic_enabled"
+        const val KEY_HAPTIC_INTENSITY = "appearance_haptic_intensity"
         const val KEY_NOTIF_PRIVATE = "notif_private"
         const val KEY_NOTIF_GROUPS = "notif_groups"
         const val KEY_NOTIF_CHANNELS = "notif_channels"

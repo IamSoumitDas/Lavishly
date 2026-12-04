@@ -1,34 +1,38 @@
 package com.soumit.lavishly.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
@@ -39,17 +43,13 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,9 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
@@ -80,7 +77,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
@@ -101,20 +97,30 @@ import com.soumit.lavishly.ui.chats.components.ArchivedChatsExpandableCard
 import com.soumit.lavishly.ui.chats.components.ChatQuickActionsSheet
 import com.soumit.lavishly.ui.chats.components.ComposeNewChatSheet
 import com.soumit.lavishly.ui.chats.components.ExpressiveChatCard
-import com.soumit.lavishly.ui.chats.components.FolderFilterRow
 import com.soumit.lavishly.ui.chats.components.StoriesStrip
 import com.soumit.lavishly.ui.chats.components.StoryViewerDialog
 import com.soumit.lavishly.ui.chats.components.TelegramFolderTabRow
+import com.soumit.lavishly.ui.components.ExpressiveCardData
+import com.soumit.lavishly.ui.components.ExpressiveFloatingNavBar
+import com.soumit.lavishly.ui.components.ExpressiveNavItem
+import com.soumit.lavishly.ui.components.ExpressiveOverviewCard
+import com.soumit.lavishly.ui.components.ExpressiveSubtitleTopBar
+import com.soumit.lavishly.ui.components.ExpressiveTooltipIconButton
 import com.soumit.lavishly.ui.components.TelegramAvatar
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
 import com.soumit.lavishly.ui.secret.SecretChatContactPickerContent
 import com.soumit.lavishly.ui.secret.SecretEmerald
 import com.soumit.lavishly.ui.theme.ChatColorConcept
 import com.soumit.lavishly.ui.theme.ChatColorPalette
 import com.soumit.lavishly.ui.theme.ChatDensity
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import com.soumit.lavishly.ui.theme.LocalLavishlyAppearance
+import com.soumit.lavishly.ui.theme.LocalNavBarIsFloating
 import com.soumit.lavishly.ui.updater.UpdateAvailableHomeBanner
 import kotlinx.coroutines.launch
+import top.ltfan.m3x.backdrop.BackdropHost
+import top.ltfan.m3x.backdrop.captureBackdrop
+import top.ltfan.m3x.backdrop.rememberBackdropLayer
 
 @Composable
 fun HomeRoute(
@@ -239,7 +245,6 @@ fun HomeScreen(
     settingsContent: @Composable () -> Unit = {}
 ) {
     val appearance = LocalLavishlyAppearance.current
-    val layoutMode = appearance.chatLayoutMode
     val materialScheme = MaterialTheme.colorScheme
     val palette = remember(appearance, isDarkTheme, materialScheme) {
         if (appearance.applyThemeAppWide) {
@@ -260,6 +265,30 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
 
+    val navBarIsFloating = LocalNavBarIsFloating.current
+    val backdrop = rememberBackdropLayer()
+    val outerContainerColor = MaterialTheme.colorScheme.surfaceContainer
+
+    val pagerState = rememberPagerState(
+        initialPage = uiState.selectedTab.ordinal.coerceIn(0, 3),
+        pageCount = { 4 }
+    )
+
+    // Keep HorizontalPager and ViewModel tab state in bidirectional sync
+    LaunchedEffect(uiState.selectedTab) {
+        val target = uiState.selectedTab.ordinal.coerceIn(0, 3)
+        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+
+    LaunchedEffect(pagerState.settledPage) {
+        val pagedTab = HomeTab.entries.getOrNull(pagerState.settledPage) ?: HomeTab.CHATS
+        if (pagedTab != uiState.selectedTab) {
+            onTabSelected(pagedTab)
+        }
+    }
+
     val userInitials = remember(userDisplayName) {
         userDisplayName
             .split(" ")
@@ -269,13 +298,14 @@ fun HomeScreen(
             .ifEmpty { "U" }
     }
 
-    BackHandler(enabled = isSearchActive || (layoutMode == ChatLayoutMode.TELEGRAM && uiState.selectedTab == HomeTab.SETTINGS)) {
+    BackHandler(enabled = isSearchActive || pagerState.currentPage != 0) {
         when {
             isSearchActive -> {
                 isSearchActive = false
                 onSearchQueryChange("")
             }
-            layoutMode == ChatLayoutMode.TELEGRAM && uiState.selectedTab == HomeTab.SETTINGS -> {
+            pagerState.currentPage != 0 -> {
+                scope.launch { pagerState.animateScrollToPage(0) }
                 onTabSelected(HomeTab.CHATS)
             }
         }
@@ -287,9 +317,71 @@ fun HomeScreen(
         onStatusMessageShown()
     }
 
+    val activeFolderTitle = remember(uiState.telegramFolders, uiState.selectedTelegramFolderId, uiState.selectedFolder) {
+        val tgId = uiState.selectedTelegramFolderId
+        if (tgId != null) {
+            uiState.telegramFolders.firstOrNull { it.id == tgId }?.title ?: "Chats"
+        } else {
+            uiState.selectedFolder.label
+        }
+    }
+
+    val displayedTab = HomeTab.entries.getOrNull(pagerState.currentPage) ?: uiState.selectedTab
+    val currentSubtitle = remember(
+        displayedTab,
+        uiState.totalUnreadCount,
+        uiState.stories,
+        uiState.contacts.size,
+        activeFolderTitle
+    ) {
+        when (displayedTab) {
+            HomeTab.CHATS -> {
+                if (uiState.totalUnreadCount > 0) {
+                    "$activeFolderTitle • ${uiState.totalUnreadCount} unread"
+                } else {
+                    activeFolderTitle
+                }
+            }
+            HomeTab.UPDATES -> {
+                val unseen = uiState.stories.count { it.hasUnseen }
+                if (unseen > 0) "Updates • $unseen new" else "Updates & Stories"
+            }
+            HomeTab.CONTACTS -> "Contacts • ${uiState.contacts.size}"
+            HomeTab.SETTINGS -> "Preferences & themes"
+        }
+    }
+
+    val navItems = remember(uiState.totalUnreadCount, uiState.stories) {
+        val unseenStories = uiState.stories.count { it.hasUnseen }
+        listOf(
+            ExpressiveNavItem(
+                label = "Chats",
+                iconUnselected = Icons.AutoMirrored.Outlined.Chat,
+                iconSelected = Icons.AutoMirrored.Rounded.Chat,
+                badgeCount = uiState.totalUnreadCount
+            ),
+            ExpressiveNavItem(
+                label = "Updates",
+                iconUnselected = Icons.Outlined.AutoAwesome,
+                iconSelected = Icons.Rounded.AutoAwesome,
+                showDotBadge = unseenStories > 0
+            ),
+            ExpressiveNavItem(
+                label = "Contacts",
+                iconUnselected = Icons.Outlined.Contacts,
+                iconSelected = Icons.Rounded.Contacts
+            ),
+            ExpressiveNavItem(
+                label = "Settings",
+                iconUnselected = Icons.Outlined.Settings,
+                iconSelected = Icons.Rounded.Settings
+            )
+        )
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = layoutMode == ChatLayoutMode.TELEGRAM,
+        gesturesEnabled = pagerState.currentPage == 0,
         drawerContent = {
             LavishlyDrawerSheet(
                 userDisplayName = userDisplayName,
@@ -314,19 +406,28 @@ fun HomeScreen(
                     onOpenSavedMessages()
                 },
                 onArchivedChats = {
-                    scope.launch { drawerState.close() }
+                    scope.launch {
+                        drawerState.close()
+                        pagerState.animateScrollToPage(HomeTab.CHATS.ordinal)
+                    }
                     onTabSelected(HomeTab.CHATS)
                     onTelegramFolderSelected(null)
                     onFolderSelected(ChatFolder.ALL)
                     if (!uiState.isArchivedExpanded) onToggleArchived()
                 },
                 onThemesAndAppearance = {
-                    scope.launch { drawerState.close() }
+                    scope.launch {
+                        drawerState.close()
+                        pagerState.animateScrollToPage(HomeTab.SETTINGS.ordinal)
+                    }
                     onTabSelected(HomeTab.SETTINGS)
                     onOpenAppearanceSettings()
                 },
                 onSettings = {
-                    scope.launch { drawerState.close() }
+                    scope.launch {
+                        drawerState.close()
+                        pagerState.animateScrollToPage(HomeTab.SETTINGS.ordinal)
+                    }
                     onTabSelected(HomeTab.SETTINGS)
                 },
                 onSignOut = {
@@ -336,244 +437,199 @@ fun HomeScreen(
             )
         }
     ) {
-        val effectiveTab = if (layoutMode == ChatLayoutMode.TELEGRAM &&
-            (uiState.selectedTab == HomeTab.UPDATES || uiState.selectedTab == HomeTab.CONTACTS)
-        ) {
-            HomeTab.CHATS
-        } else {
-            uiState.selectedTab
-        }
-
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = outerContainerColor,
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = if (navBarIsFloating) {
+                        Modifier.padding(bottom = 86.dp)
+                    } else {
+                        Modifier
+                    }
+                )
+            },
             topBar = {
-                when {
-                    layoutMode == ChatLayoutMode.TELEGRAM && effectiveTab == HomeTab.SETTINGS -> {
-                        Surface(color = palette.topBarBg) {
-                            Column {
-                                TopAppBar(
-                                    colors = TopAppBarDefaults.topAppBarColors(
-                                        containerColor = palette.topBarBg,
-                                        titleContentColor = palette.topBarContent,
-                                        navigationIconContentColor = palette.topBarContent
-                                    ),
-                                    navigationIcon = {
-                                        IconButton(onClick = { onTabSelected(HomeTab.CHATS) }) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                contentDescription = "Back to chats"
-                                            )
-                                        }
-                                    },
-                                    title = { Text("Settings", fontWeight = FontWeight.SemiBold) }
+                if (displayedTab == HomeTab.SETTINGS && !isSearchActive) {
+                    ExpressiveSubtitleTopBar(
+                        title = "Settings",
+                        subtitle = currentSubtitle,
+                        titleColor = MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = palette.accent,
+                        navigationIcon = {
+                            ExpressiveTooltipIconButton(
+                                tooltipText = "Menu",
+                                onClick = { scope.launch { drawerState.open() } }
+                            ) {
+                                Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
+                            }
+                        },
+                        actions = {
+                            ExpressiveTooltipIconButton(
+                                tooltipText = "Themes & Appearance",
+                                onClick = onOpenAppearanceSettings
+                            ) {
+                                Icon(Icons.Rounded.Palette, contentDescription = "Themes & Appearance")
+                            }
+                        }
+                    )
+                } else {
+                    TelegramExpressiveTopBar(
+                        subtitle = currentSubtitle,
+                        isSearchActive = isSearchActive,
+                        searchQuery = uiState.searchQuery,
+                        palette = palette,
+                        onMenuClick = { scope.launch { drawerState.open() } },
+                        onOpenSearch = {
+                            if (pagerState.currentPage != HomeTab.CHATS.ordinal) {
+                                scope.launch { pagerState.animateScrollToPage(HomeTab.CHATS.ordinal) }
+                                onTabSelected(HomeTab.CHATS)
+                            }
+                            isSearchActive = true
+                        },
+                        onCloseSearch = {
+                            isSearchActive = false
+                            onSearchQueryChange("")
+                        },
+                        onSearchQueryChange = onSearchQueryChange,
+                        onOpenThemes = {
+                            scope.launch { pagerState.animateScrollToPage(HomeTab.SETTINGS.ordinal) }
+                            onTabSelected(HomeTab.SETTINGS)
+                            onOpenAppearanceSettings()
+                        }
+                    )
+                }
+            },
+            bottomBar = {
+                if (!navBarIsFloating) {
+                    ExpressiveFloatingNavBar(
+                        items = navItems,
+                        pagerState = pagerState,
+                        coroutineScope = scope,
+                        backdrop = backdrop,
+                        accentColor = palette.accent,
+                        onAccentColor = palette.onAccent
+                    )
+                }
+            }
+        ) { innerPadding ->
+            BackdropHost(backdrop) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                        .then(
+                            if (!navBarIsFloating) {
+                                Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .background(outerContainerColor)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .captureBackdrop(backdrop),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(
+                            topStart = 32.dp,
+                            topEnd = 32.dp
+                        )
+                    ) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            beyondViewportPageCount = 1
+                        ) { page ->
+                            when (page) {
+                                0 -> ChatsHomeContent(
+                                    uiState = uiState,
+                                    palette = palette,
+                                    isCompact = appearance.chatDensity == ChatDensity.COMPACT,
+                                    hairlineBorders = appearance.hairlineBorders,
+                                    bottomExtraPadding = if (navBarIsFloating) 112.dp else 88.dp,
+                                    availableUpdate = availableUpdate,
+                                    onOpenUpdater = onOpenUpdater,
+                                    onDismissUpdateBanner = onDismissUpdateBanner,
+                                    onStoryClick = onStoryClick,
+                                    onFolderSelected = onFolderSelected,
+                                    onTelegramFolderSelected = onTelegramFolderSelected,
+                                    onToggleArchived = onToggleArchived,
+                                    onChatClick = onChatClick,
+                                    onChatLongPress = onChatLongPress
                                 )
-                                if (appearance.hairlineBorders) {
-                                    HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
-                                }
+
+                                1 -> UpdatesTabContent(
+                                    stories = uiState.stories,
+                                    palette = palette,
+                                    bottomExtraPadding = if (navBarIsFloating) 112.dp else 24.dp,
+                                    onStoryClick = onStoryClick
+                                )
+
+                                2 -> ContactsTabContent(
+                                    contacts = uiState.contacts,
+                                    palette = palette,
+                                    bottomExtraPadding = if (navBarIsFloating) 112.dp else 88.dp,
+                                    onSelectContact = onSelectContact,
+                                    onNewSecretChat = { onOpenDrawerDestination(DrawerDestination.NEW_SECRET_CHAT) }
+                                )
+
+                                3 -> settingsContent()
                             }
                         }
                     }
 
-                    effectiveTab == HomeTab.SETTINGS -> Unit
+                    val showFab = pagerState.currentPage == HomeTab.CHATS.ordinal ||
+                        pagerState.currentPage == HomeTab.CONTACTS.ordinal
 
-                    layoutMode == ChatLayoutMode.TELEGRAM -> {
-                        TelegramHomeTopBar(
-                            isSearchActive = isSearchActive,
-                            searchQuery = uiState.searchQuery,
-                            palette = palette,
-                            hairlineBorders = appearance.hairlineBorders,
-                            onMenuClick = { scope.launch { drawerState.open() } },
-                            onOpenSearch = { isSearchActive = true },
-                            onCloseSearch = {
-                                isSearchActive = false
-                                onSearchQueryChange("")
-                            },
-                            onSearchQueryChange = onSearchQueryChange,
-                            onOpenThemes = {
-                                onTabSelected(HomeTab.SETTINGS)
-                                onOpenAppearanceSettings()
-                            }
-                        )
+                    if (showFab) {
+                        val fabBottomModifier = if (navBarIsFloating) {
+                            Modifier
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(end = 20.dp, bottom = 92.dp)
+                        } else {
+                            Modifier
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(end = 20.dp, bottom = 18.dp)
+                        }
+
+                        FloatingActionButton(
+                            onClick = rememberHapticOnClick(onOpenCompose),
+                            shape = CircleShape,
+                            containerColor = palette.accent,
+                            contentColor = palette.onAccent,
+                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .then(fabBottomModifier)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "New chat"
+                            )
+                        }
                     }
 
-                    else -> {
-                        WhatsAppHomeTopBar(
-                            selectedTab = effectiveTab,
-                            isSearchActive = isSearchActive,
-                            searchQuery = uiState.searchQuery,
-                            palette = palette,
-                            hairlineBorders = appearance.hairlineBorders,
-                            onOpenSearch = { isSearchActive = true },
-                            onCloseSearch = {
-                                isSearchActive = false
-                                onSearchQueryChange("")
-                            },
-                            onSearchQueryChange = onSearchQueryChange,
-                            onOpenThemes = {
-                                onTabSelected(HomeTab.SETTINGS)
-                                onOpenAppearanceSettings()
-                            },
-                            onNewSecretChat = { onOpenDrawerDestination(DrawerDestination.NEW_SECRET_CHAT) },
-                            onSavedMessages = onOpenSavedMessages,
-                            onArchivedChats = {
-                                onTabSelected(HomeTab.CHATS)
-                                onTelegramFolderSelected(null)
-                                onFolderSelected(ChatFolder.ALL)
-                                if (!uiState.isArchivedExpanded) onToggleArchived()
-                            },
-                            onSettings = { onTabSelected(HomeTab.SETTINGS) },
-                            onSignOut = onSignOut
+                    if (navBarIsFloating) {
+                        ExpressiveFloatingNavBar(
+                            items = navItems,
+                            pagerState = pagerState,
+                            coroutineScope = scope,
+                            backdrop = backdrop,
+                            accentColor = palette.accent,
+                            onAccentColor = palette.onAccent,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .windowInsetsPadding(
+                                    WindowInsets.navigationBars.union(WindowInsets(bottom = 14.dp))
+                                )
+                                .padding(horizontal = 18.dp)
+                                .padding(bottom = 6.dp)
+                                .fillMaxWidth()
                         )
-                    }
-                }
-            },
-            floatingActionButton = {
-                if (effectiveTab == HomeTab.CHATS ||
-                    (layoutMode == ChatLayoutMode.WHATSAPP && effectiveTab == HomeTab.CONTACTS)
-                ) {
-                    FloatingActionButton(
-                        onClick = onOpenCompose,
-                        shape = if (layoutMode == ChatLayoutMode.TELEGRAM) CircleShape else RoundedCornerShape(16.dp),
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent
-                    ) {
-                        Icon(
-                            imageVector = if (layoutMode == ChatLayoutMode.TELEGRAM) {
-                                Icons.Rounded.Edit
-                            } else {
-                                Icons.AutoMirrored.Rounded.Chat
-                            },
-                            contentDescription = "New chat"
-                        )
-                    }
-                }
-            },
-            bottomBar = {
-                if (layoutMode == ChatLayoutMode.WHATSAPP) {
-                    NavigationBar(
-                        containerColor = palette.topBarBg
-                    ) {
-                        val navItemColors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = palette.accent,
-                            selectedTextColor = palette.accent,
-                            indicatorColor = palette.accent.copy(alpha = 0.16f),
-                            unselectedIconColor = palette.mutedMeta,
-                            unselectedTextColor = palette.mutedMeta
-                        )
-                        NavigationBarItem(
-                            selected = effectiveTab == HomeTab.CHATS,
-                            onClick = { onTabSelected(HomeTab.CHATS) },
-                            colors = navItemColors,
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (uiState.totalUnreadCount > 0) {
-                                            Badge(
-                                                containerColor = palette.accent,
-                                                contentColor = palette.onAccent
-                                            ) {
-                                                Text(uiState.totalUnreadCount.toString())
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = "Chats")
-                                }
-                            },
-                            label = { Text("Chats") }
-                        )
-
-                        NavigationBarItem(
-                            selected = effectiveTab == HomeTab.UPDATES,
-                            onClick = { onTabSelected(HomeTab.UPDATES) },
-                            colors = navItemColors,
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        val unseen = uiState.stories.count { it.hasUnseen }
-                                        if (unseen > 0) {
-                                            Badge(
-                                                containerColor = palette.accent,
-                                                contentColor = palette.onAccent
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "Updates")
-                                }
-                            },
-                            label = { Text("Updates") }
-                        )
-
-                        NavigationBarItem(
-                            selected = effectiveTab == HomeTab.CONTACTS,
-                            onClick = { onTabSelected(HomeTab.CONTACTS) },
-                            colors = navItemColors,
-                            icon = { Icon(Icons.Rounded.Contacts, contentDescription = "Contacts") },
-                            label = { Text("Contacts") }
-                        )
-
-                        NavigationBarItem(
-                            selected = effectiveTab == HomeTab.SETTINGS,
-                            onClick = { onTabSelected(HomeTab.SETTINGS) },
-                            colors = navItemColors,
-                            icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
-                            label = { Text("Settings") }
-                        )
-                    }
-                }
-            }
-        ) { innerPadding ->
-            AnimatedContent(
-                targetState = effectiveTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                label = "homeTabTransition"
-            ) { tab ->
-                when (tab) {
-                    HomeTab.CHATS -> {
-                        ChatsHomeContent(
-                            uiState = uiState,
-                            layoutMode = layoutMode,
-                            palette = palette,
-                            isCompact = appearance.chatDensity == ChatDensity.COMPACT,
-                            hairlineBorders = appearance.hairlineBorders,
-                            availableUpdate = availableUpdate,
-                            onOpenUpdater = onOpenUpdater,
-                            onDismissUpdateBanner = onDismissUpdateBanner,
-                            onStoryClick = onStoryClick,
-                            onFolderSelected = onFolderSelected,
-                            onTelegramFolderSelected = onTelegramFolderSelected,
-                            onToggleArchived = onToggleArchived,
-                            onChatClick = onChatClick,
-                            onChatLongPress = onChatLongPress
-                        )
-                    }
-
-                    HomeTab.UPDATES -> {
-                        UpdatesTabContent(
-                            stories = uiState.stories,
-                            palette = palette,
-                            onStoryClick = onStoryClick
-                        )
-                    }
-
-                    HomeTab.CONTACTS -> {
-                        ContactsTabContent(
-                            contacts = uiState.contacts,
-                            palette = palette,
-                            onSelectContact = onSelectContact,
-                            onNewSecretChat = { onOpenDrawerDestination(DrawerDestination.NEW_SECRET_CHAT) }
-                        )
-                    }
-
-                    HomeTab.SETTINGS -> {
-                        settingsContent()
                     }
                 }
             }
@@ -616,7 +672,8 @@ fun HomeScreen(
     uiState.activeDrawerDestination?.let { destination ->
         ModalBottomSheet(
             onDismissRequest = onDismissDrawerDestination,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
         ) {
             DrawerDestinationSheetContent(
                 destination = destination,
@@ -630,233 +687,77 @@ fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TelegramHomeTopBar(
+private fun TelegramExpressiveTopBar(
+    subtitle: String,
     isSearchActive: Boolean,
     searchQuery: String,
     palette: ChatColorPalette,
-    hairlineBorders: Boolean,
     onMenuClick: () -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenThemes: () -> Unit
 ) {
-    Surface(
-        color = palette.topBarBg,
-        shadowElevation = if (hairlineBorders) 0.dp else 1.dp
-    ) {
-        Column {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = palette.topBarBg,
-                    navigationIconContentColor = palette.topBarContent,
-                    actionIconContentColor = palette.topBarContent,
-                    titleContentColor = palette.topBarContent
-                ),
-                navigationIcon = {
-                    if (isSearchActive) {
-                        IconButton(onClick = onCloseSearch) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close search")
-                        }
-                    } else {
-                        IconButton(onClick = onMenuClick) {
-                            Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
-                        }
-                    }
-                },
-                title = {
-                    if (isSearchActive) {
-                        InlineSearchField(
-                            query = searchQuery,
-                            placeholder = "Search chats and messages...",
-                            textColor = palette.topBarContent,
-                            mutedColor = palette.mutedMeta,
-                            accentColor = palette.accent,
-                            onQueryChange = onSearchQueryChange
-                        )
-                    } else {
-                        Text(
-                            text = "Lavishly",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                actions = {
-                    if (isSearchActive) {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    } else {
-                        IconButton(onClick = onOpenThemes) {
-                            Icon(Icons.Rounded.Palette, contentDescription = "Themes & Appearance")
-                        }
-                        IconButton(onClick = onOpenSearch) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search")
-                        }
+    if (isSearchActive) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            navigationIcon = {
+                IconButton(onClick = rememberHapticOnClick(onCloseSearch)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close search")
+                }
+            },
+            title = {
+                InlineSearchField(
+                    query = searchQuery,
+                    placeholder = "Search chats and messages...",
+                    textColor = MaterialTheme.colorScheme.onSurface,
+                    mutedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    accentColor = palette.accent,
+                    onQueryChange = onSearchQueryChange
+                )
+            },
+            actions = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = rememberHapticOnClick { onSearchQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                     }
                 }
-            )
-            if (hairlineBorders) {
-                HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WhatsAppHomeTopBar(
-    selectedTab: HomeTab,
-    isSearchActive: Boolean,
-    searchQuery: String,
-    palette: ChatColorPalette,
-    hairlineBorders: Boolean,
-    onOpenSearch: () -> Unit,
-    onCloseSearch: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
-    onOpenThemes: () -> Unit,
-    onNewSecretChat: () -> Unit,
-    onSavedMessages: () -> Unit,
-    onArchivedChats: () -> Unit,
-    onSettings: () -> Unit,
-    onSignOut: () -> Unit
-) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    Surface(
-        color = palette.topBarBg,
-        shadowElevation = if (hairlineBorders) 0.dp else 1.dp
-    ) {
-        Column {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = palette.topBarBg,
-                    navigationIconContentColor = palette.topBarContent,
-                    actionIconContentColor = palette.topBarContent,
-                    titleContentColor = palette.topBarContent
-                ),
-                navigationIcon = {
-                    if (isSearchActive) {
-                        IconButton(onClick = onCloseSearch) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close search")
-                        }
-                    }
-                },
-                title = {
-                    if (isSearchActive) {
-                        InlineSearchField(
-                            query = searchQuery,
-                            placeholder = "Search Lavishly...",
-                            textColor = palette.topBarContent,
-                            mutedColor = palette.mutedMeta,
-                            accentColor = palette.accent,
-                            onQueryChange = onSearchQueryChange
-                        )
-                    } else {
-                        val title = when (selectedTab) {
-                            HomeTab.UPDATES -> "Updates"
-                            HomeTab.CONTACTS -> "Contacts"
-                            else -> "Lavishly"
-                        }
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selectedTab == HomeTab.CHATS) palette.accent else palette.topBarContent
-                        )
-                    }
-                },
-                actions = {
-                    if (isSearchActive) {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    } else {
-                        IconButton(onClick = onOpenThemes) {
-                            Icon(Icons.Rounded.Palette, contentDescription = "Themes & Appearance")
-                        }
-                        if (selectedTab == HomeTab.CHATS) {
-                            IconButton(onClick = onOpenSearch) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search")
-                            }
-                        }
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("New Secret Chat") },
-                                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onNewSecretChat()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Saved Messages") },
-                                    leadingIcon = { Icon(Icons.Rounded.Bookmark, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSavedMessages()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Archived Chats") },
-                                    leadingIcon = { Icon(Icons.Rounded.Archive, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onArchivedChats()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Themes & Appearance") },
-                                    leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenThemes()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Settings") },
-                                    leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSettings()
-                                    }
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Sign Out", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.AutoMirrored.Rounded.Logout,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSignOut()
-                                    }
-                                )
-                            }
-                        }
-                    }
+        )
+    } else {
+        ExpressiveSubtitleTopBar(
+            title = "Lavishly",
+            subtitle = subtitle,
+            titleColor = MaterialTheme.colorScheme.onSurface,
+            subtitleColor = palette.accent,
+            navigationIcon = {
+                ExpressiveTooltipIconButton(
+                    tooltipText = "Menu",
+                    onClick = onMenuClick
+                ) {
+                    Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
                 }
-            )
-            if (hairlineBorders) {
-                HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+            },
+            actions = {
+                ExpressiveTooltipIconButton(
+                    tooltipText = "Themes & Appearance",
+                    onClick = onOpenThemes
+                ) {
+                    Icon(Icons.Rounded.Palette, contentDescription = "Themes & Appearance")
+                }
+                ExpressiveTooltipIconButton(
+                    tooltipText = "Search",
+                    onClick = onOpenSearch
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Search")
+                }
             }
-        }
+        )
     }
 }
 
@@ -896,10 +797,10 @@ private fun InlineSearchField(
 @Composable
 private fun ChatsHomeContent(
     uiState: ChatsUiState,
-    layoutMode: ChatLayoutMode,
     palette: ChatColorPalette,
     isCompact: Boolean,
     hairlineBorders: Boolean,
+    bottomExtraPadding: androidx.compose.ui.unit.Dp,
     availableUpdate: AppReleaseInfo?,
     onOpenUpdater: () -> Unit,
     onDismissUpdateBanner: () -> Unit,
@@ -912,7 +813,7 @@ private fun ChatsHomeContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = bottomExtraPadding),
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
     ) {
         if (availableUpdate != null) {
@@ -925,7 +826,7 @@ private fun ChatsHomeContent(
             }
         }
 
-        if (layoutMode == ChatLayoutMode.TELEGRAM && uiState.searchQuery.isBlank() && uiState.stories.isNotEmpty()) {
+        if (uiState.searchQuery.isBlank() && uiState.stories.isNotEmpty()) {
             item(key = "stories_strip") {
                 StoriesStrip(
                     stories = uiState.stories,
@@ -935,26 +836,17 @@ private fun ChatsHomeContent(
             }
         }
 
-        item(key = "folder_tabs_or_chips") {
-            if (layoutMode == ChatLayoutMode.TELEGRAM) {
-                TelegramFolderTabRow(
-                    telegramFolders = uiState.telegramFolders,
-                    selectedTelegramFolderId = uiState.selectedTelegramFolderId,
-                    selectedFallbackFolder = uiState.selectedFolder,
-                    fallbackFolderCounts = uiState.folderCounts,
-                    totalUnreadCount = uiState.totalUnreadCount,
-                    palette = palette,
-                    onTelegramFolderSelected = onTelegramFolderSelected,
-                    onFallbackFolderSelected = onFolderSelected
-                )
-            } else {
-                FolderFilterRow(
-                    selectedFolder = uiState.selectedFolder,
-                    folderCounts = uiState.folderCounts,
-                    palette = palette,
-                    onFolderSelected = onFolderSelected
-                )
-            }
+        item(key = "folder_tabs") {
+            TelegramFolderTabRow(
+                telegramFolders = uiState.telegramFolders,
+                selectedTelegramFolderId = uiState.selectedTelegramFolderId,
+                selectedFallbackFolder = uiState.selectedFolder,
+                fallbackFolderCounts = uiState.folderCounts,
+                totalUnreadCount = uiState.totalUnreadCount,
+                palette = palette,
+                onTelegramFolderSelected = onTelegramFolderSelected,
+                onFallbackFolderSelected = onFolderSelected
+            )
         }
 
         if (uiState.selectedTelegramFolderId == null &&
@@ -976,29 +868,16 @@ private fun ChatsHomeContent(
 
         if (uiState.visibleChats.isEmpty()) {
             item(key = "empty_state") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "No chats here yet",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Try clearing your search or switching folder tabs.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                ExpressiveOverviewCard(
+                    data = ExpressiveCardData(
+                        title = "All Caught Up",
+                        headline = "No chats here yet",
+                        subhead = "Try clearing your search or switching folder tabs to browse conversations.",
+                        icon = Icons.AutoMirrored.Rounded.Chat,
+                        badges = listOf(uiState.selectedFolder.label)
+                    ),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                )
             }
         } else {
             items(uiState.visibleChats, key = { it.id }) { chat ->
@@ -1020,50 +899,45 @@ private fun ChatsHomeContent(
 private fun UpdatesTabContent(
     stories: List<StoryItem>,
     palette: ChatColorPalette,
+    bottomExtraPadding: androidx.compose.ui.unit.Dp,
     onStoryClick: (StoryItem) -> Unit
 ) {
+    val unseenCount = stories.count { it.hasUnseen }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomExtraPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "stories_header") {
-            Text(
-                text = "Status & Stories",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.accent
+        item(key = "updates_overview") {
+            ExpressiveOverviewCard(
+                data = ExpressiveCardData(
+                    title = "Status & Stories",
+                    headline = if (stories.isEmpty()) "No active stories" else "${stories.size} Active Stories",
+                    subhead = if (unseenCount > 0) {
+                        "$unseenCount unseen updates from your Telegram contacts."
+                    } else {
+                        "Stories posted by your Telegram contacts appear here."
+                    },
+                    icon = Icons.Rounded.AutoAwesome,
+                    badges = listOf(
+                        "Unseen: $unseenCount",
+                        "Total: ${stories.size}"
+                    ),
+                    accentColor = palette.accent,
+                    onAccentColor = palette.onAccent
+                )
             )
         }
 
-        if (stories.isEmpty()) {
-            item(key = "no_stories") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("No active stories", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Stories posted by your Telegram contacts will appear here automatically.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
+        if (stories.isNotEmpty()) {
             items(stories, key = { it.id }) { story ->
                 Surface(
-                    onClick = { onStoryClick(story) },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .hapticClickable { onStoryClick(story) }
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -1116,54 +990,29 @@ private fun UpdatesTabContent(
 private fun ContactsTabContent(
     contacts: List<ContactItem>,
     palette: ChatColorPalette,
+    bottomExtraPadding: androidx.compose.ui.unit.Dp,
     onSelectContact: (ContactItem) -> Unit,
     onNewSecretChat: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomExtraPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "secret_shortcut") {
-            Surface(
-                onClick = onNewSecretChat,
-                shape = RoundedCornerShape(18.dp),
-                color = SecretEmerald.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        color = SecretEmerald
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = Color.White
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "New Secret Chat",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SecretEmerald
-                        )
-                        Text(
-                            text = "End-to-end encrypted with self-destruct timer",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            ExpressiveOverviewCard(
+                data = ExpressiveCardData(
+                    title = "Encrypted Chat",
+                    headline = "New Secret Chat",
+                    subhead = "End-to-end encrypted with self-destruct timers & key verification.",
+                    icon = Icons.Rounded.Lock,
+                    badges = listOf("E2E Encrypted", "Self-Destruct"),
+                    accentColor = SecretEmerald,
+                    onAccentColor = Color.White,
+                    containerColor = SecretEmerald.copy(alpha = 0.12f),
+                    onClick = onNewSecretChat
+                )
+            )
         }
 
         item(key = "contacts_label") {
@@ -1171,16 +1020,17 @@ private fun ContactsTabContent(
                 text = "Contacts on Telegram (${contacts.size})",
                 style = MaterialTheme.typography.labelLarge,
                 color = palette.mutedMeta,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
             )
         }
 
         items(contacts, key = { it.id }) { contact ->
             Surface(
-                onClick = { onSelectContact(contact) },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .hapticClickable { onSelectContact(contact) }
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -1236,7 +1086,8 @@ internal fun LavishlyDrawerSheet(
     val accent = palette?.accent ?: MaterialTheme.colorScheme.primary
 
     ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
     ) {
         Surface(
             modifier = Modifier
@@ -1263,7 +1114,7 @@ internal fun LavishlyDrawerSheet(
                         size = 58.dp
                     )
 
-                    IconButton(onClick = onToggleDarkTheme) {
+                    IconButton(onClick = rememberHapticOnClick(onToggleDarkTheme)) {
                         Icon(
                             imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = "Toggle theme",
@@ -1297,21 +1148,21 @@ internal fun LavishlyDrawerSheet(
                 label = { Text("New Secret Chat") },
                 icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                 selected = false,
-                onClick = onNewSecretChat,
+                onClick = rememberHapticOnClick(onNewSecretChat),
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
                 label = { Text("Contacts") },
                 icon = { Icon(Icons.Rounded.Contacts, contentDescription = null) },
                 selected = false,
-                onClick = onContacts,
+                onClick = rememberHapticOnClick(onContacts),
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
                 label = { Text("Saved Messages") },
                 icon = { Icon(Icons.Rounded.Bookmark, contentDescription = null) },
                 selected = false,
-                onClick = onSavedMessages,
+                onClick = rememberHapticOnClick(onSavedMessages),
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
@@ -1321,7 +1172,7 @@ internal fun LavishlyDrawerSheet(
                     if (archivedCount > 0) Text(archivedCount.toString())
                 },
                 selected = false,
-                onClick = onArchivedChats,
+                onClick = rememberHapticOnClick(onArchivedChats),
                 shape = RoundedCornerShape(16.dp)
             )
 
@@ -1331,21 +1182,21 @@ internal fun LavishlyDrawerSheet(
                 label = { Text("Themes & Appearance") },
                 icon = { Icon(Icons.Rounded.Palette, contentDescription = null, tint = accent) },
                 selected = false,
-                onClick = onThemesAndAppearance,
+                onClick = rememberHapticOnClick(onThemesAndAppearance),
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
                 label = { Text("Settings") },
                 icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                 selected = false,
-                onClick = onSettings,
+                onClick = rememberHapticOnClick(onSettings),
                 shape = RoundedCornerShape(16.dp)
             )
             NavigationDrawerItem(
                 label = { Text("Sign Out") },
                 icon = { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null) },
                 selected = false,
-                onClick = onSignOut,
+                onClick = rememberHapticOnClick(onSignOut),
                 colors = NavigationDrawerItemDefaults.colors(
                     unselectedIconColor = MaterialTheme.colorScheme.error,
                     unselectedTextColor = MaterialTheme.colorScheme.error
@@ -1389,10 +1240,11 @@ internal fun DrawerDestinationSheetContent(
                     ) {
                         items(contacts, key = { it.id }) { contact ->
                             Surface(
-                                onClick = { onSelectContact(contact) },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .hapticClickable { onSelectContact(contact) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),

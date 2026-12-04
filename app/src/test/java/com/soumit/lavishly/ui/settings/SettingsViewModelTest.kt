@@ -2,16 +2,17 @@ package com.soumit.lavishly.ui.settings
 
 import com.soumit.lavishly.data.security.DeviceCrypto
 import com.soumit.lavishly.data.settings.AppSettingsState
+import com.soumit.lavishly.data.settings.HapticIntensity
 import com.soumit.lavishly.data.settings.NotificationPreferences
 import com.soumit.lavishly.data.settings.PrivacyPreferences
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.settings.StoragePreferences
 import com.soumit.lavishly.data.settings.ThemeMode
+import com.soumit.lavishly.data.settings.AppearancePreferences
 import com.soumit.lavishly.ui.theme.BubbleFillMode
 import com.soumit.lavishly.ui.theme.BubbleStyle
 import com.soumit.lavishly.ui.theme.ChatColorConcept
 import com.soumit.lavishly.ui.theme.ChatDensity
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import com.soumit.lavishly.ui.theme.WallpaperPattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -117,12 +118,10 @@ class SettingsViewModelTest {
         assertEquals(BubbleStyle.THOUGHT_CLOUD, appearance.bubbleStyle)
         assertEquals(WallpaperPattern.HEARTS, appearance.wallpaperPattern)
 
-        // Changing color concept never changes layout mode or app-wide flag
-        vm.setChatLayoutMode(ChatLayoutMode.WHATSAPP)
+        // Changing color concept never changes app-wide flag
         vm.setApplyThemeAppWide(false)
         vm.selectChatColorConcept(ChatColorConcept.LULLABY_NIGHTLIGHT, applyDefaultStyle = true)
         appearance = vm.uiState.value.settings.appearance
-        assertEquals(ChatLayoutMode.WHATSAPP, appearance.chatLayoutMode)
         assertFalse(appearance.applyThemeAppWide)
 
         // Individual customization setters
@@ -144,6 +143,29 @@ class SettingsViewModelTest {
 
         vm.setUseTelegramWallpaper(false)
         assertFalse(vm.uiState.value.settings.appearance.useTelegramWallpaper)
+
+        // RvSystem-Monitor Expressive UI, Glass & Haptics preferences
+        vm.setAmoledBlackMode(true)
+        vm.setBlurEffectsEnabled(false)
+        vm.setNavBarBlurEnabled(false)
+        vm.setFloatingNavBarEnabled(false)
+        vm.setHapticFeedbackEnabled(false)
+        vm.setHapticIntensity(HapticIntensity.STRONG)
+        appearance = vm.uiState.value.settings.appearance
+        assertTrue(appearance.amoledBlackMode)
+        assertFalse(appearance.blurEffectsEnabled)
+        assertFalse(appearance.navBarBlurEnabled)
+        assertFalse(appearance.floatingNavBarEnabled)
+        assertFalse(appearance.hapticFeedbackEnabled)
+        assertEquals(HapticIntensity.STRONG, appearance.hapticIntensity)
+
+        // Reset restores all appearance settings to defaults and emits confirmation snackbar
+        vm.setMessageFontSize(20)
+        vm.setBubbleCornerRadius(14)
+        vm.setThemeMode(ThemeMode.DARK)
+        vm.resetAppearance()
+        assertEquals(AppearancePreferences(), vm.uiState.value.settings.appearance)
+        assertEquals("Appearance reset to defaults", vm.uiState.value.snackbarMessage)
 
         collectJob.cancel()
     }
@@ -226,9 +248,6 @@ class SettingsViewModelTest {
                 state.copy(appearance = updated)
             }
         }
-        override fun updateChatLayoutMode(mode: ChatLayoutMode) {
-            _settings.update { it.copy(appearance = it.appearance.copy(chatLayoutMode = mode)) }
-        }
         override fun updateApplyThemeAppWide(enabled: Boolean) {
             _settings.update { it.copy(appearance = it.appearance.copy(applyThemeAppWide = enabled)) }
         }
@@ -259,6 +278,27 @@ class SettingsViewModelTest {
                     )
                 )
             }
+        }
+        override fun updateAmoledBlackMode(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(amoledBlackMode = enabled)) }
+        }
+        override fun updateBlurEffectsEnabled(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(blurEffectsEnabled = enabled)) }
+        }
+        override fun updateNavBarBlurEnabled(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(navBarBlurEnabled = enabled)) }
+        }
+        override fun updateFloatingNavBarEnabled(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(floatingNavBarEnabled = enabled)) }
+        }
+        override fun updateHapticFeedbackEnabled(enabled: Boolean) {
+            _settings.update { it.copy(appearance = it.appearance.copy(hapticFeedbackEnabled = enabled)) }
+        }
+        override fun updateHapticIntensity(intensity: HapticIntensity) {
+            _settings.update { it.copy(appearance = it.appearance.copy(hapticIntensity = intensity)) }
+        }
+        override fun resetAppearanceToDefaults() {
+            _settings.update { it.copy(appearance = AppearancePreferences()) }
         }
         override fun updateNotifications(transform: (NotificationPreferences) -> NotificationPreferences) {}
         override fun updatePrivacy(transform: (PrivacyPreferences) -> PrivacyPreferences) {

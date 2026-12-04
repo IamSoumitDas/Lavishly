@@ -1564,13 +1564,22 @@ private fun InteractiveOverlayHost(
                         appearance.copy(chatColorConcept = concept)
                     }
                 },
-                onChatLayoutModeChange = { appearance = appearance.copy(chatLayoutMode = it) },
                 onApplyThemeAppWideChange = { appearance = appearance.copy(applyThemeAppWide = it) },
                 onBubbleStyleChange = { appearance = appearance.copy(bubbleStyle = it) },
                 onBubbleFillModeChange = { appearance = appearance.copy(bubbleFillMode = it) },
                 onWallpaperPatternChange = { appearance = appearance.copy(wallpaperPattern = it) },
                 onChatDensityChange = { appearance = appearance.copy(chatDensity = it) },
-                onHairlineBordersChange = { appearance = appearance.copy(hairlineBorders = it) }
+                onHairlineBordersChange = { appearance = appearance.copy(hairlineBorders = it) },
+                onUseTelegramWallpaperChange = { appearance = appearance.copy(useTelegramWallpaper = it) },
+                onAmoledBlackModeChange = { appearance = appearance.copy(amoledBlackMode = it) },
+                onBlurEffectsChange = { appearance = appearance.copy(blurEffectsEnabled = it) },
+                onNavBarBlurChange = { appearance = appearance.copy(navBarBlurEnabled = it) },
+                onFloatingNavBarChange = { appearance = appearance.copy(floatingNavBarEnabled = it) },
+                onHapticFeedbackChange = { appearance = appearance.copy(hapticFeedbackEnabled = it) },
+                onHapticIntensityChange = { appearance = appearance.copy(hapticIntensity = it) },
+                onResetAppearance = {
+                    appearance = com.soumit.lavishly.data.settings.AppearancePreferences()
+                }
             )
         }
 

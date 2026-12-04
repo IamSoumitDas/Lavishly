@@ -3,13 +3,13 @@ package com.soumit.lavishly.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.soumit.lavishly.data.settings.AppSettingsState
+import com.soumit.lavishly.data.settings.HapticIntensity
 import com.soumit.lavishly.data.settings.SettingsRepository
 import com.soumit.lavishly.data.settings.ThemeMode
 import com.soumit.lavishly.ui.theme.BubbleFillMode
 import com.soumit.lavishly.ui.theme.BubbleStyle
 import com.soumit.lavishly.ui.theme.ChatColorConcept
 import com.soumit.lavishly.ui.theme.ChatDensity
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import com.soumit.lavishly.ui.theme.WallpaperPattern
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -139,10 +139,6 @@ class SettingsViewModel(
         repository.selectChatColorConcept(concept, applyDefaultStyle)
     }
 
-    fun setChatLayoutMode(mode: ChatLayoutMode) {
-        repository.updateChatLayoutMode(mode)
-    }
-
     fun setApplyThemeAppWide(enabled: Boolean) {
         repository.updateApplyThemeAppWide(enabled)
     }
@@ -173,6 +169,35 @@ class SettingsViewModel(
 
     fun selectTelegramBackground(backgroundId: Long?) {
         repository.selectTelegramBackground(backgroundId)
+    }
+
+    fun setAmoledBlackMode(enabled: Boolean) {
+        repository.updateAmoledBlackMode(enabled)
+    }
+
+    fun setBlurEffectsEnabled(enabled: Boolean) {
+        repository.updateBlurEffectsEnabled(enabled)
+    }
+
+    fun setNavBarBlurEnabled(enabled: Boolean) {
+        repository.updateNavBarBlurEnabled(enabled)
+    }
+
+    fun setFloatingNavBarEnabled(enabled: Boolean) {
+        repository.updateFloatingNavBarEnabled(enabled)
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        repository.updateHapticFeedbackEnabled(enabled)
+    }
+
+    fun setHapticIntensity(intensity: HapticIntensity) {
+        repository.updateHapticIntensity(intensity)
+    }
+
+    fun resetAppearance() {
+        repository.resetAppearanceToDefaults()
+        snackbarFlow.value = "Appearance reset to defaults"
     }
 
     fun setPrivateNotifications(enabled: Boolean) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -227,18 +228,23 @@ class MainActivity : FragmentActivity() {
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                    val spatialSpec = MaterialTheme.motionScheme.slowSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+
                     AnimatedContent(
                         targetState = navKey,
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             if (targetState.startsWith("chat:") && initialState == "home") {
-                                (slideInHorizontally { it / 4 } + fadeIn())
-                                    .togetherWith(slideOutHorizontally { -it / 6 } + fadeOut())
+                                (slideInHorizontally(animationSpec = spatialSpec) { it / 4 } + fadeIn(animationSpec = effectsSpec))
+                                    .togetherWith(slideOutHorizontally(animationSpec = spatialSpec) { -it / 6 } + fadeOut(animationSpec = effectsSpec))
                             } else if (targetState == "home" && initialState.startsWith("chat:")) {
-                                (slideInHorizontally { -it / 6 } + fadeIn())
-                                    .togetherWith(slideOutHorizontally { it / 4 } + fadeOut())
+                                (slideInHorizontally(animationSpec = spatialSpec) { -it / 6 } + fadeIn(animationSpec = effectsSpec))
+                                    .togetherWith(slideOutHorizontally(animationSpec = spatialSpec) { it / 4 } + fadeOut(animationSpec = effectsSpec))
                             } else {
-                                fadeIn() togetherWith fadeOut()
+                                fadeIn(animationSpec = effectsSpec) togetherWith fadeOut(animationSpec = effectsSpec)
                             }
                         },
                         label = "appNavigation"

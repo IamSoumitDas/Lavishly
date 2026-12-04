@@ -106,9 +106,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -125,9 +123,13 @@ import com.soumit.lavishly.data.chats.ChatType
 import com.soumit.lavishly.data.chats.ContactItem
 import com.soumit.lavishly.data.settings.AppearancePreferences
 import com.soumit.lavishly.ui.components.TelegramAvatar
+import com.soumit.lavishly.ui.components.expressiveLiquidGlass
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.hapticCombinedClickable
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
 import com.soumit.lavishly.ui.theme.ChatColorPalette
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import kotlinx.coroutines.delay
+import top.ltfan.m3x.backdrop.BackdropLayerHandle
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -157,7 +159,6 @@ fun ExpressiveFloatingComposer(
     modifier: Modifier = Modifier,
     appearance: AppearancePreferences? = null,
     palette: ChatColorPalette? = null,
-    onCameraClick: () -> Unit = {},
     isVideoNoteMode: Boolean = false,
     onToggleRecordMode: () -> Unit = {},
     onStartVideoNoteRecording: () -> Unit = {},
@@ -166,10 +167,9 @@ fun ExpressiveFloatingComposer(
     savedGifs: List<GifItem> = emptyList(),
     onSendStickerItem: (StickerItem) -> Unit = {},
     onSendGifItem: (GifItem) -> Unit = {},
-    onChoosingStickerTab: (Boolean) -> Unit = {}
+    onChoosingStickerTab: (Boolean) -> Unit = {},
+    backdrop: BackdropLayerHandle? = null
 ) {
-    val haptics = LocalHapticFeedback.current
-    val layoutMode = appearance?.chatLayoutMode ?: ChatLayoutMode.TELEGRAM
     val hairlineBorders = appearance?.hairlineBorders ?: false
     val composerBg = (palette?.composerBg ?: MaterialTheme.colorScheme.surfaceContainerHigh).copy(alpha = 0.94f)
     val composerText = palette?.topBarContent ?: MaterialTheme.colorScheme.onSurface
@@ -203,11 +203,19 @@ fun ExpressiveFloatingComposer(
 
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = composerBg,
+                color = Color.Transparent,
                 border = borderStroke,
-                tonalElevation = if (palette != null) 0.dp else 2.dp,
+                tonalElevation = 0.dp,
                 shadowElevation = shadowElev,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .expressiveLiquidGlass(
+                        backdrop = backdrop,
+                        shape = RoundedCornerShape(18.dp),
+                        fallbackColor = composerBg,
+                        tintAlpha = 0.62f,
+                        tintColor = palette?.composerBg
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -261,7 +269,6 @@ fun ExpressiveFloatingComposer(
 
         AnimatedVisibility(
             visible = showModeQuickActionPill &&
-                layoutMode == ChatLayoutMode.TELEGRAM &&
                 !isRecordingVoice &&
                 draftText.isBlank(),
             modifier = Modifier.align(Alignment.End)
@@ -329,242 +336,135 @@ fun ExpressiveFloatingComposer(
                     Icons.Rounded.EmojiEmotions
                 }
 
-                when (layoutMode) {
-                    // Matches Telegram ChatActivityEnterView:
-                    // [Emoji/Stickers] [Input Field] [Attach] [Mic <-> Video Note / Send]
-                    ChatLayoutMode.TELEGRAM -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
+                // Unified Telegram ChatActivityEnterView:
+                // [Emoji/Stickers] [Input Field] [Attach] [Mic <-> Video Note / Send]
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveLiquidGlass(
+                            backdrop = backdrop,
                             shape = RoundedCornerShape(26.dp),
-                            color = composerBg,
-                            border = borderStroke,
-                            shadowElevation = shadowElev,
-                            tonalElevation = if (palette != null) 0.dp else 2.dp
+                            fallbackColor = composerBg,
+                            tintAlpha = 0.56f,
+                            tintColor = palette?.composerBg
+                        ),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.Transparent,
+                    border = borderStroke,
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = rememberHapticOnClick(onToggleEmojiPanel),
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = onToggleEmojiPanel,
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = emojiIcon,
-                                        contentDescription = "Emoji & Stickers",
-                                        tint = if (isEmojiPanelOpen) accentColor else mutedColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-
-                                ComposerInputField(
-                                    draftText = draftText,
-                                    onDraftChange = onDraftChange,
-                                    textColor = composerText,
-                                    placeholderColor = mutedColor,
-                                    cursorColor = accentColor,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 2.dp)
-                                )
-
-                                IconButton(
-                                    onClick = onOpenAttachments,
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AttachFile,
-                                        contentDescription = "Attach media",
-                                        tint = mutedColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-
-                                Box {
-                                    Surface(
-                                        modifier = Modifier
-                                            .padding(end = 2.dp)
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .combinedClickable(
-                                                onClick = {
-                                                    if (hasText) {
-                                                        onSendClick()
-                                                    } else {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onToggleRecordMode()
-                                                        showModeQuickActionPill = true
-                                                    }
-                                                },
-                                                onLongClick = {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    if (hasText) {
-                                                        sendOptionsExpanded = true
-                                                    } else {
-                                                        showModeQuickActionPill = false
-                                                        if (isVideoNoteMode) {
-                                                            onStartVideoNoteRecording()
-                                                        } else {
-                                                            onStartRecording()
-                                                        }
-                                                    }
-                                                }
-                                            ),
-                                        shape = CircleShape,
-                                        color = if (hasText) accentColor else accentColor.copy(alpha = 0.14f),
-                                        contentColor = if (hasText) onAccentColor else accentColor
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            AnimatedContent(
-                                                targetState = when {
-                                                    hasText -> 0
-                                                    isVideoNoteMode -> 2
-                                                    else -> 1
-                                                },
-                                                label = "telegramSendOrRecordIcon"
-                                            ) { iconMode ->
-                                                Icon(
-                                                    imageVector = when (iconMode) {
-                                                        0 -> Icons.AutoMirrored.Rounded.Send
-                                                        2 -> Icons.Rounded.Videocam
-                                                        else -> Icons.Rounded.Mic
-                                                    },
-                                                    contentDescription = when (iconMode) {
-                                                        0 -> "Send (long press for silent or schedule)"
-                                                        2 -> "Video note mode (tap to switch, hold to record)"
-                                                        else -> "Voice note mode (tap to switch, hold to record)"
-                                                    },
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    SendLongPressMenu(
-                                        expanded = sendOptionsExpanded && hasText,
-                                        onDismiss = { sendOptionsExpanded = false },
-                                        onSendSilent = {
-                                            sendOptionsExpanded = false
-                                            onSendSilentClick()
-                                        },
-                                        onSchedule = {
-                                            sendOptionsExpanded = false
-                                            onOpenSchedulePicker()
-                                        }
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = emojiIcon,
+                                contentDescription = "Emoji & Stickers",
+                                tint = if (isEmojiPanelOpen) accentColor else mutedColor,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-                    }
 
-                    // Matches WhatsApp Android composer:
-                    // ([Emoji] [Input Field] [Attach] [Camera]) + (Mic / Send FAB)
-                    ChatLayoutMode.WHATSAPP -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ComposerInputField(
+                            draftText = draftText,
+                            onDraftChange = onDraftChange,
+                            textColor = composerText,
+                            placeholderColor = mutedColor,
+                            cursorColor = accentColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 2.dp)
+                        )
+
+                        IconButton(
+                            onClick = rememberHapticOnClick(onOpenAttachments),
+                            modifier = Modifier.size(40.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AttachFile,
+                                contentDescription = "Attach media",
+                                tint = mutedColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Box {
                             Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(26.dp),
-                                color = composerBg,
-                                border = borderStroke,
-                                shadowElevation = shadowElev,
-                                tonalElevation = if (palette != null) 0.dp else 2.dp
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    IconButton(onClick = onToggleEmojiPanel) {
-                                        Icon(
-                                            imageVector = emojiIcon,
-                                            contentDescription = "Emoji & Stickers",
-                                            tint = if (isEmojiPanelOpen) accentColor else mutedColor
-                                        )
-                                    }
-
-                                    ComposerInputField(
-                                        draftText = draftText,
-                                        onDraftChange = onDraftChange,
-                                        textColor = composerText,
-                                        placeholderColor = mutedColor,
-                                        cursorColor = accentColor,
-                                        modifier = Modifier.weight(1f)
-                                    )
-
-                                    IconButton(onClick = onOpenAttachments) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AttachFile,
-                                            contentDescription = "Attach media",
-                                            tint = mutedColor
-                                        )
-                                    }
-
-                                    if (!hasText) {
-                                        IconButton(onClick = onCameraClick) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CameraAlt,
-                                                contentDescription = "Take photo with camera",
-                                                tint = mutedColor
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Box {
-                                Surface(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (hasText) onSendClick() else onStartRecording()
-                                            },
-                                            onLongClick = {
-                                                if (hasText) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    sendOptionsExpanded = true
+                                modifier = Modifier
+                                    .padding(end = 2.dp)
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .hapticCombinedClickable(
+                                        onClick = {
+                                            if (hasText) {
+                                                onSendClick()
+                                            } else {
+                                                onToggleRecordMode()
+                                                showModeQuickActionPill = true
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (hasText) {
+                                                sendOptionsExpanded = true
+                                            } else {
+                                                showModeQuickActionPill = false
+                                                if (isVideoNoteMode) {
+                                                    onStartVideoNoteRecording()
+                                                } else {
+                                                    onStartRecording()
                                                 }
                                             }
-                                        ),
-                                    shape = CircleShape,
-                                    color = accentColor,
-                                    contentColor = onAccentColor,
-                                    shadowElevation = 1.dp
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                        }
+                                    ),
+                                shape = CircleShape,
+                                color = if (hasText) accentColor else accentColor.copy(alpha = 0.14f),
+                                contentColor = if (hasText) onAccentColor else accentColor
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AnimatedContent(
+                                        targetState = when {
+                                            hasText -> 0
+                                            isVideoNoteMode -> 2
+                                            else -> 1
+                                        },
+                                        label = "telegramSendOrRecordIcon"
+                                    ) { iconMode ->
                                         Icon(
-                                            imageVector = if (hasText) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
-                                            contentDescription = if (hasText) {
-                                                "Send (long press for silent or schedule)"
-                                            } else {
-                                                "Record voice message"
+                                            imageVector = when (iconMode) {
+                                                0 -> Icons.AutoMirrored.Rounded.Send
+                                                2 -> Icons.Rounded.Videocam
+                                                else -> Icons.Rounded.Mic
                                             },
-                                            modifier = Modifier.size(21.dp)
+                                            contentDescription = when (iconMode) {
+                                                0 -> "Send (long press for silent or schedule)"
+                                                2 -> "Video note mode (tap to switch, hold to record)"
+                                                else -> "Voice note mode (tap to switch, hold to record)"
+                                            },
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
-
-                                SendLongPressMenu(
-                                    expanded = sendOptionsExpanded && hasText,
-                                    onDismiss = { sendOptionsExpanded = false },
-                                    onSendSilent = {
-                                        sendOptionsExpanded = false
-                                        onSendSilentClick()
-                                    },
-                                    onSchedule = {
-                                        sendOptionsExpanded = false
-                                        onOpenSchedulePicker()
-                                    }
-                                )
                             }
+
+                            SendLongPressMenu(
+                                expanded = sendOptionsExpanded && hasText,
+                                onDismiss = { sendOptionsExpanded = false },
+                                onSendSilent = {
+                                    sendOptionsExpanded = false
+                                    onSendSilentClick()
+                                },
+                                onSchedule = {
+                                    sendOptionsExpanded = false
+                                    onOpenSchedulePicker()
+                                }
+                            )
                         }
                     }
                 }
@@ -784,17 +684,17 @@ private fun EmojiAndStickerPanel(
             ) {
                 Tab(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = rememberHapticOnClick { selectedTab = 0 },
                     text = { Text("Emoji") }
                 )
                 Tab(
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    onClick = rememberHapticOnClick { selectedTab = 1 },
                     text = { Text("Stickers") }
                 )
                 Tab(
                     selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
+                    onClick = rememberHapticOnClick { selectedTab = 2 },
                     text = { Text("GIFs") }
                 )
             }
@@ -816,7 +716,7 @@ private fun EmojiAndStickerPanel(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onEmojiClick(emoji) },
+                                    .hapticClickable { onEmojiClick(emoji) },
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surface
                             ) {
@@ -844,7 +744,7 @@ private fun EmojiAndStickerPanel(
                                 Surface(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable { selectedPackIndex = idx },
+                                        .hapticClickable { selectedPackIndex = idx },
                                     shape = RoundedCornerShape(12.dp),
                                     color = if (isPackSelected) {
                                         MaterialTheme.colorScheme.primaryContainer
@@ -897,7 +797,7 @@ private fun EmojiAndStickerPanel(
                                     modifier = Modifier
                                         .size(66.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .clickable { onStickerItemClick(sticker) },
+                                        .hapticClickable { onStickerItemClick(sticker) },
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.surface
                                 ) {
@@ -929,7 +829,7 @@ private fun EmojiAndStickerPanel(
                                 Surface(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
-                                        .clickable { onStickerClick(emoji, label) },
+                                        .hapticClickable { onStickerClick(emoji, label) },
                                     shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                 ) {
@@ -983,7 +883,7 @@ private fun EmojiAndStickerPanel(
                                     modifier = Modifier
                                         .size(width = 96.dp, height = 76.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onGifClick(gif) },
+                                        .hapticClickable { onGifClick(gif) },
                                     shape = RoundedCornerShape(12.dp),
                                     color = Color(0xFF1A222C)
                                 ) {
@@ -1041,7 +941,8 @@ fun AttachmentPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         AttachmentPickerSheetContent(
             onOpenPollCreator = onOpenPollCreator,
@@ -1161,7 +1062,7 @@ private fun AttachmentTile(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
+            .hapticClickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
@@ -1299,7 +1200,8 @@ fun MessageContextActionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         MessageContextActionsSheetContent(
             message = message,
@@ -1408,7 +1310,7 @@ private fun MessageSheetAction(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .hapticClickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
@@ -1435,7 +1337,8 @@ fun ForwardMessageSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         ForwardMessageSheetContent(
             targets = targets,
@@ -1512,7 +1415,8 @@ fun ChatProfileInfoSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         ChatProfileInfoSheetContent(
             chat = chat,
@@ -1675,7 +1579,8 @@ fun ScheduleMessageSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1835,7 +1740,8 @@ fun ScheduledMessagesQueueSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         Column(
             modifier = Modifier
@@ -2111,7 +2017,8 @@ fun ShareContactSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         Column(
             modifier = Modifier
@@ -2211,22 +2118,30 @@ fun ChannelReadOnlyBar(
     onToggleMute: () -> Unit,
     palette: ChatColorPalette,
     hairlineBorders: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdrop: BackdropLayerHandle? = null
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .expressiveLiquidGlass(
+                backdrop = backdrop,
+                shape = RoundedCornerShape(24.dp),
+                fallbackColor = palette.composerBg.copy(alpha = 0.94f),
+                tintAlpha = 0.58f,
+                tintColor = palette.composerBg
+            ),
         shape = RoundedCornerShape(24.dp),
-        color = palette.composerBg.copy(alpha = 0.94f),
+        color = Color.Transparent,
         border = if (hairlineBorders) BorderStroke(0.5.dp, palette.divider) else null,
-        shadowElevation = if (hairlineBorders) 0.dp else 1.dp
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .clickable(onClick = onToggleMute)
+                .hapticClickable(onClick = onToggleMute)
                 .padding(horizontal = 18.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically

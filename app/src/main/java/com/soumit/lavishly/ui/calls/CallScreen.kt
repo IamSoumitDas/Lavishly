@@ -5,8 +5,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +54,7 @@ import coil3.compose.AsyncImage
 import com.soumit.lavishly.data.calls.ActiveCallState
 import com.soumit.lavishly.data.calls.CallStatus
 import com.soumit.lavishly.data.chat.ChatMessage
+import com.soumit.lavishly.ui.components.hapticClickable
 import java.io.File
 
 @Composable
@@ -229,76 +230,85 @@ fun CallOverlayScreen(
                 }
             }
 
-            // Bottom call controls
-            Column(
+            // Bottom call controls inside frosted glass capsule
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                    .padding(bottom = 12.dp),
+                shape = RoundedCornerShape(32.dp),
+                color = Color.White.copy(alpha = 0.11f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f))
             ) {
-                if (!callState.isOutgoing && callState.status == CallStatus.RINGING) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    if (!callState.isOutgoing && callState.status == CallStatus.RINGING) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CallRoundAction(
+                                icon = Icons.Rounded.CallEnd,
+                                label = "Decline",
+                                containerColor = Color(0xFFE53935),
+                                contentColor = Color.White,
+                                buttonSizeDp = 68,
+                                onClick = onEndOrDecline
+                            )
+                            CallRoundAction(
+                                icon = Icons.Rounded.Call,
+                                label = "Accept",
+                                containerColor = Color(0xFF2E7D32),
+                                contentColor = Color.White,
+                                buttonSizeDp = 68,
+                                onClick = onAccept
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CallRoundAction(
+                                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                label = "Speaker",
+                                containerColor = if (callState.isSpeakerOn) Color.White else Color.White.copy(alpha = 0.16f),
+                                contentColor = if (callState.isSpeakerOn) Color(0xFF0E1B2A) else Color.White,
+                                onClick = onToggleSpeaker
+                            )
+                            CallRoundAction(
+                                icon = if (callState.isLocalVideoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                                label = if (callState.isLocalVideoEnabled) "Video On" else "Video Off",
+                                containerColor = if (callState.isLocalVideoEnabled) Color.White else Color.White.copy(alpha = 0.16f),
+                                contentColor = if (callState.isLocalVideoEnabled) Color(0xFF0E1B2A) else Color.White,
+                                onClick = onToggleVideo
+                            )
+                            CallRoundAction(
+                                icon = if (callState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                label = if (callState.isMuted) "Unmute" else "Mute",
+                                containerColor = if (callState.isMuted) Color.White else Color.White.copy(alpha = 0.16f),
+                                contentColor = if (callState.isMuted) Color(0xFF0E1B2A) else Color.White,
+                                onClick = onToggleMute
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
                         CallRoundAction(
                             icon = Icons.Rounded.CallEnd,
-                            label = "Decline",
+                            label = "End Call",
                             containerColor = Color(0xFFE53935),
                             contentColor = Color.White,
                             buttonSizeDp = 68,
                             onClick = onEndOrDecline
                         )
-                        CallRoundAction(
-                            icon = Icons.Rounded.Call,
-                            label = "Accept",
-                            containerColor = Color(0xFF2E7D32),
-                            contentColor = Color.White,
-                            buttonSizeDp = 68,
-                            onClick = onAccept
-                        )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CallRoundAction(
-                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                            label = "Speaker",
-                            containerColor = if (callState.isSpeakerOn) Color.White else Color.White.copy(alpha = 0.16f),
-                            contentColor = if (callState.isSpeakerOn) Color(0xFF0E1B2A) else Color.White,
-                            onClick = onToggleSpeaker
-                        )
-                        CallRoundAction(
-                            icon = if (callState.isLocalVideoEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                            label = if (callState.isLocalVideoEnabled) "Video On" else "Video Off",
-                            containerColor = if (callState.isLocalVideoEnabled) Color.White else Color.White.copy(alpha = 0.16f),
-                            contentColor = if (callState.isLocalVideoEnabled) Color(0xFF0E1B2A) else Color.White,
-                            onClick = onToggleVideo
-                        )
-                        CallRoundAction(
-                            icon = if (callState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            label = if (callState.isMuted) "Unmute" else "Mute",
-                            containerColor = if (callState.isMuted) Color.White else Color.White.copy(alpha = 0.16f),
-                            contentColor = if (callState.isMuted) Color(0xFF0E1B2A) else Color.White,
-                            onClick = onToggleMute
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    CallRoundAction(
-                        icon = Icons.Rounded.CallEnd,
-                        label = "End Call",
-                        containerColor = Color(0xFFE53935),
-                        contentColor = Color.White,
-                        buttonSizeDp = 68,
-                        onClick = onEndOrDecline
-                    )
                 }
             }
         }
@@ -322,7 +332,7 @@ private fun CallRoundAction(
             modifier = Modifier
                 .size(buttonSizeDp.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onClick),
+                .hapticClickable(onClick = onClick),
             shape = CircleShape,
             color = containerColor
         ) {

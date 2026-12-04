@@ -65,6 +65,7 @@ import com.soumit.lavishly.data.chats.ChatFolder
 import com.soumit.lavishly.data.chats.StoryItem
 import com.soumit.lavishly.data.chats.TelegramChatFolder
 import com.soumit.lavishly.ui.components.TelegramAvatar
+import com.soumit.lavishly.ui.components.hapticClickable
 import com.soumit.lavishly.ui.theme.ChatColorPalette
 import java.io.File
 
@@ -214,7 +215,7 @@ private fun StoryAvatarTile(
         modifier = Modifier
             .width(64.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .hapticClickable(onClick = onClick)
             .padding(vertical = 2.dp)
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
@@ -296,7 +297,7 @@ fun TelegramFolderTabRow(
         Column(modifier = modifier.fillMaxWidth()) {
             PrimaryScrollableTabRow(
                 selectedTabIndex = selectedIndex,
-                containerColor = palette.topBarBg,
+                containerColor = Color.Transparent,
                 contentColor = palette.accent,
                 edgePadding = 12.dp,
                 divider = {},
@@ -326,7 +327,7 @@ fun TelegramFolderTabRow(
                     )
                 }
             }
-            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+            HorizontalDivider(color = palette.divider.copy(alpha = 0.5f), thickness = 0.5.dp)
         }
     } else {
         val folders = ChatFolder.entries
@@ -334,7 +335,7 @@ fun TelegramFolderTabRow(
         Column(modifier = modifier.fillMaxWidth()) {
             PrimaryScrollableTabRow(
                 selectedTabIndex = selectedIndex,
-                containerColor = palette.topBarBg,
+                containerColor = Color.Transparent,
                 contentColor = palette.accent,
                 edgePadding = 12.dp,
                 divider = {},
@@ -361,7 +362,7 @@ fun TelegramFolderTabRow(
                     )
                 }
             }
-            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+            HorizontalDivider(color = palette.divider.copy(alpha = 0.5f), thickness = 0.5.dp)
         }
     }
 }

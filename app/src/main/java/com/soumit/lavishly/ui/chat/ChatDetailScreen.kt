@@ -71,8 +71,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -84,6 +84,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,8 +94,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,8 +136,12 @@ import com.soumit.lavishly.ui.chat.components.ShareContactSheet
 import com.soumit.lavishly.ui.chat.components.ShareLocationDialog
 import com.soumit.lavishly.ui.chat.components.UnreadMessagesDivider
 import com.soumit.lavishly.ui.chat.components.VideoNoteRecorderOverlay
+import com.soumit.lavishly.ui.components.AnimatedMotionBlurSubtitle
 import com.soumit.lavishly.ui.components.TelegramAvatar
 import com.soumit.lavishly.ui.components.TelegramBackgroundLayer
+import com.soumit.lavishly.ui.components.expressiveLiquidGlass
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
 import com.soumit.lavishly.ui.media.MediaGalleryItem
 import com.soumit.lavishly.ui.media.MediaViewerScreen
 import com.soumit.lavishly.ui.secret.EncryptionKeyIdenticonSheet
@@ -144,12 +151,14 @@ import com.soumit.lavishly.ui.secret.SelfDestructTimerSheet
 import com.soumit.lavishly.ui.secret.defaultKeyHexForChat
 import com.soumit.lavishly.ui.theme.ChatColorPalette
 import com.soumit.lavishly.ui.theme.ChatDensity
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import com.soumit.lavishly.ui.theme.ChatWallpaperCanvas
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.ltfan.m3x.backdrop.BackdropHost
+import top.ltfan.m3x.backdrop.captureBackdrop
+import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import java.io.File
 import java.io.FileOutputStream
 
@@ -800,38 +809,23 @@ fun ChatDetailScreen(
         materialColorScheme = MaterialTheme.colorScheme
     )
     val isCompactDensity = effectiveAppearance.chatDensity == ChatDensity.COMPACT
+    val backdrop = rememberBackdropLayer()
+    val density = LocalDensity.current
+    var composerHeightPx by remember { mutableIntStateOf(0) }
+    val composerHeightDp = with(density) { composerHeightPx.toDp() }
 
-    Box(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(themePalette.canvasBg)
-    ) {
-        if (effectiveAppearance.useTelegramWallpaper && telegramBackground != null) {
-            TelegramBackgroundLayer(
-                background = telegramBackground,
-                isDarkTheme = isDarkTheme,
-                fallbackColor = themePalette.canvasBg
+            .imePadding(),
+        containerColor = themePalette.topBarBg,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = composerHeightDp)
             )
-            if (telegramBackground.kind is TelegramBackgroundKind.Fill) {
-                ChatWallpaperCanvas(
-                    pattern = effectiveAppearance.wallpaperPattern,
-                    tint = themePalette.patternTint
-                )
-            }
-        } else {
-            ChatWallpaperCanvas(
-                pattern = effectiveAppearance.wallpaperPattern,
-                tint = themePalette.patternTint
-            )
-        }
-
-        Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        },
         topBar = {
             Column {
                 when {
@@ -879,7 +873,6 @@ fun ChatDetailScreen(
                             isPartnerTyping = uiState.isPartnerTyping,
                             partnerActivityLabel = uiState.partnerActivityLabel,
                             palette = themePalette,
-                            layoutMode = effectiveAppearance.chatLayoutMode,
                             hairlineBorders = effectiveAppearance.hairlineBorders,
                             onBack = onBack,
                             onTitleClick = onOpenChatInfo,
@@ -937,279 +930,344 @@ fun ChatDetailScreen(
                     )
                 }
             }
-        },
-        bottomBar = {
-            if (chat.chatType == ChatType.CHANNEL && !chat.canSendMessages) {
-                ChannelReadOnlyBar(
-                    isMuted = chat.isMuted,
-                    onToggleMute = onToggleMute,
-                    palette = themePalette,
-                    hairlineBorders = effectiveAppearance.hairlineBorders
-                )
-            } else {
-                ExpressiveFloatingComposer(
-                    draftText = uiState.draftText,
-                    replyingTo = uiState.replyingTo,
-                    editingMessage = uiState.editingMessage,
-                    isRecordingVoice = uiState.isRecordingVoice,
-                    recordingSeconds = uiState.recordingSeconds,
-                    isEmojiPanelOpen = uiState.isEmojiPanelOpen,
-                    appearance = effectiveAppearance,
-                    palette = themePalette,
-                    onDraftChange = onDraftChange,
-                    onToggleEmojiPanel = onToggleEmojiPanel,
-                    onOpenAttachments = onOpenAttachments,
-                    onCameraClick = handleCameraPhotoClick,
-                    onSendClick = onSendText,
-                    onSendSilentClick = onSendSilent,
-                    onStartRecording = handleStartRecording,
-                    onCancelRecording = onCancelRecording,
-                    onSendRecording = onSendRecording,
-                    onClearReplyOrEdit = onClearReplyOrEdit,
-                    onAppendEmoji = onAppendEmoji,
-                    onSendSticker = onSendSticker,
-                    isVideoNoteMode = uiState.isVideoNoteMode,
-                    onToggleRecordMode = onToggleRecordMode,
-                    onStartVideoNoteRecording = handleStartVideoNoteRecording,
-                    onOpenSchedulePicker = onOpenSchedulePicker,
-                    stickerPacks = uiState.stickerPacks,
-                    savedGifs = uiState.savedGifs,
-                    onSendStickerItem = onSendStickerItem,
-                    onSendGifItem = onSendGifItem,
-                    onChoosingStickerTab = onChoosingStickerTab
-                )
-            }
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (displayEntries.isEmpty()) {
-                Box(
+        BackdropHost(backdrop) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = innerPadding.calculateTopPadding())
+                    .background(themePalette.topBarBg)
+            ) {
+                Surface(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
+                        .captureBackdrop(backdrop),
+                    shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+                    color = themePalette.canvasBg
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = themePalette.incomingBubble,
-                        border = if (effectiveAppearance.hairlineBorders) {
-                            BorderStroke(0.5.dp, themePalette.divider)
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.padding(24.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                "No messages yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = themePalette.incomingText
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (effectiveAppearance.useTelegramWallpaper && telegramBackground != null) {
+                            TelegramBackgroundLayer(
+                                background = telegramBackground,
+                                isDarkTheme = isDarkTheme,
+                                fallbackColor = themePalette.canvasBg
                             )
-                            Text(
-                                text = "Send a message, voice note, photo, or poll to start the conversation.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = themePalette.mutedMeta
-                            )
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding() + (if (isCompactDensity) 4.dp else 6.dp),
-                        bottom = innerPadding.calculateBottomPadding() + 8.dp
-                    )
-                ) {
-                    itemsIndexed(
-                        items = displayEntries,
-                        key = { _, entry -> entry.key }
-                    ) { index, entry ->
-                        val prev = displayEntries.getOrNull(index - 1)
-                        val next = displayEntries.getOrNull(index + 1)
-
-                        val showDateHeader = prev == null || prev.dateGroup != entry.dateGroup
-                        val isFirstInGroup = showDateHeader ||
-                            prev.isFromMe != entry.isFromMe ||
-                            prev.senderName != entry.senderName
-                        val isLastInGroup = next == null ||
-                            next.dateGroup != entry.dateGroup ||
-                            next.isFromMe != entry.isFromMe ||
-                            next.senderName != entry.senderName
-
-                        if (showDateHeader) {
-                            DateGroupHeader(
-                                dateLabel = entry.dateGroup,
-                                palette = themePalette,
-                                bubbleStyle = effectiveAppearance.bubbleStyle,
-                                hairlineBorders = effectiveAppearance.hairlineBorders,
-                                isCompact = isCompactDensity
-                            )
-                        }
-
-                        val unreadTargetId = uiState.unreadDividerBeforeMessageId
-                        val showUnreadDivider = unreadTargetId != null && uiState.unreadCount > 0 && when (entry) {
-                            is ChatDetailDisplayEntry.Single -> entry.message.id == unreadTargetId
-                            is ChatDetailDisplayEntry.Album -> entry.messages.any { it.id == unreadTargetId }
-                        }
-                        if (showUnreadDivider) {
-                            UnreadMessagesDivider(
-                                unreadCount = uiState.unreadCount,
-                                palette = themePalette,
-                                isCompact = isCompactDensity
-                            )
-                        }
-
-                        when (entry) {
-                            is ChatDetailDisplayEntry.Single -> {
-                                val message = entry.message
-                                ExpressiveMessageRow(
-                                    message = message,
-                                    showSenderName = chat.chatType == ChatType.GROUP,
-                                    isFirstInGroup = isFirstInGroup,
-                                    isLastInGroup = isLastInGroup,
-                                    isSelected = message.id in uiState.selectedMessageIds,
-                                    isMultiSelectMode = uiState.isMultiSelectMode,
-                                    isHighlighted = uiState.highlightedMessageId == message.id,
-                                    searchQuery = if (uiState.isSearchOpen) uiState.searchQuery else "",
-                                    isPlayingVoice = uiState.playingVoiceMessageId == message.id,
-                                    voicePlaybackProgress = uiState.playingVoiceProgress,
-                                    onMessageClick = { onMessageClick(message) },
-                                    onMessageLongPress = { onMessageLongPress(message) },
-                                    onSwipeToReply = { onSwipeToReply(message) },
-                                    onReplyQuoteClick = ::jumpToMessage,
-                                    onReactionClick = { emoji -> onReact(message.id, emoji) },
-                                    onToggleVoicePlay = { onToggleVoicePlay(message) },
-                                    onVotePoll = { optionId -> onVotePoll(message.id, optionId) },
-                                    onPhotoClick = { onOpenMediaViewer(message.id) },
-                                    isPlayingVideoNote = uiState.playingVideoNoteMessageId == message.id,
-                                    onToggleVideoNotePlay = { onToggleVideoNotePlay(message.id) },
-                                    messageFontSizeSp = effectiveAppearance.messageFontSizeSp,
-                                    bubbleCornerRadiusDp = effectiveAppearance.bubbleCornerRadiusDp,
-                                    nowEpochMillis = uiState.nowEpochMillis,
-                                    isBurning = message.id in uiState.burningMessageIds,
-                                    appearance = effectiveAppearance,
-                                    palette = themePalette,
-                                    onMentionOrHashtagClick = onMentionOrHashtagClick,
-                                    onDocumentClick = ::openDocumentFile,
-                                    onLocationClick = ::openLocationInMaps,
-                                    onContactClick = ::dialContactPhone
+                            if (telegramBackground.kind is TelegramBackgroundKind.Fill) {
+                                ChatWallpaperCanvas(
+                                    pattern = effectiveAppearance.wallpaperPattern,
+                                    tint = themePalette.patternTint
                                 )
                             }
+                        } else {
+                            ChatWallpaperCanvas(
+                                pattern = effectiveAppearance.wallpaperPattern,
+                                tint = themePalette.patternTint
+                            )
+                        }
 
-                            is ChatDetailDisplayEntry.Album -> {
-                                MediaAlbumBubbleRow(
-                                    messages = entry.messages,
-                                    showSenderName = chat.chatType == ChatType.GROUP,
-                                    isFirstInGroup = isFirstInGroup,
-                                    isLastInGroup = isLastInGroup,
-                                    selectedMessageIds = uiState.selectedMessageIds,
-                                    isMultiSelectMode = uiState.isMultiSelectMode,
-                                    highlightedMessageId = uiState.highlightedMessageId,
-                                    onTileClick = { msg ->
-                                        if (uiState.isMultiSelectMode) {
-                                            onMessageClick(msg)
-                                        } else {
-                                            onOpenMediaViewer(msg.id)
-                                        }
+                        if (displayEntries.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        bottom = innerPadding.calculateBottomPadding() + composerHeightDp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = themePalette.incomingBubble,
+                                    border = if (effectiveAppearance.hairlineBorders) {
+                                        BorderStroke(0.5.dp, themePalette.divider)
+                                    } else {
+                                        null
                                     },
-                                    onTileLongPress = onMessageLongPress,
-                                    onSwipeToReply = onSwipeToReply,
-                                    onReplyQuoteClick = ::jumpToMessage,
-                                    onReactionClick = onReact,
-                                    bubbleCornerRadiusDp = effectiveAppearance.bubbleCornerRadiusDp,
-                                    nowEpochMillis = uiState.nowEpochMillis,
-                                    appearance = effectiveAppearance,
-                                    palette = themePalette
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showFloatingDatePill && !topVisibleDateLabel.isNullOrBlank(),
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = innerPadding.calculateTopPadding() + 8.dp)
-            ) {
-                topVisibleDateLabel?.let { dateLabel ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = themePalette.datePillBg.copy(alpha = 0.96f),
-                        border = if (effectiveAppearance.hairlineBorders) {
-                            BorderStroke(0.5.dp, themePalette.divider)
-                        } else {
-                            null
-                        },
-                        shadowElevation = if (effectiveAppearance.hairlineBorders) 0.dp else 2.dp
-                    ) {
-                        Text(
-                            text = dateLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = themePalette.mutedMeta,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = isScrolledUp,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 14.dp, bottom = innerPadding.calculateBottomPadding() + 10.dp)
-            ) {
-                Box(contentAlignment = Alignment.TopCenter) {
-                    SmallFloatingActionButton(
-                        onClick = {
-                            onClearUnreadBadge()
-                            scope.launch {
-                                if (displayEntries.isNotEmpty()) {
-                                    listState.animateScrollToItem(displayEntries.lastIndex)
+                                    modifier = Modifier.padding(24.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            "No messages yet",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = themePalette.incomingText
+                                        )
+                                        Text(
+                                            text = "Send a message, voice note, photo, or poll to start the conversation.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = themePalette.mutedMeta
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        shape = CircleShape,
-                        containerColor = themePalette.topBarBg.copy(alpha = 0.94f),
-                        contentColor = themePalette.accent,
-                        modifier = Modifier.padding(top = if (uiState.unreadCount > 0) 10.dp else 0.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Scroll to bottom"
-                        )
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    top = if (isCompactDensity) 6.dp else 8.dp,
+                                    bottom = innerPadding.calculateBottomPadding() + composerHeightDp + 10.dp
+                                )
+                            ) {
+                                itemsIndexed(
+                                    items = displayEntries,
+                                    key = { _, entry -> entry.key }
+                                ) { index, entry ->
+                                    val prev = displayEntries.getOrNull(index - 1)
+                                    val next = displayEntries.getOrNull(index + 1)
+
+                                    val showDateHeader = prev == null || prev.dateGroup != entry.dateGroup
+                                    val isFirstInGroup = showDateHeader ||
+                                        prev.isFromMe != entry.isFromMe ||
+                                        prev.senderName != entry.senderName
+                                    val isLastInGroup = next == null ||
+                                        next.dateGroup != entry.dateGroup ||
+                                        next.isFromMe != entry.isFromMe ||
+                                        next.senderName != entry.senderName
+
+                                    if (showDateHeader) {
+                                        DateGroupHeader(
+                                            dateLabel = entry.dateGroup,
+                                            palette = themePalette,
+                                            bubbleStyle = effectiveAppearance.bubbleStyle,
+                                            hairlineBorders = effectiveAppearance.hairlineBorders,
+                                            isCompact = isCompactDensity
+                                        )
+                                    }
+
+                                    val unreadTargetId = uiState.unreadDividerBeforeMessageId
+                                    val showUnreadDivider = unreadTargetId != null && uiState.unreadCount > 0 && when (entry) {
+                                        is ChatDetailDisplayEntry.Single -> entry.message.id == unreadTargetId
+                                        is ChatDetailDisplayEntry.Album -> entry.messages.any { it.id == unreadTargetId }
+                                    }
+                                    if (showUnreadDivider) {
+                                        UnreadMessagesDivider(
+                                            unreadCount = uiState.unreadCount,
+                                            palette = themePalette,
+                                            isCompact = isCompactDensity
+                                        )
+                                    }
+
+                                    when (entry) {
+                                        is ChatDetailDisplayEntry.Single -> {
+                                            val message = entry.message
+                                            ExpressiveMessageRow(
+                                                message = message,
+                                                showSenderName = chat.chatType == ChatType.GROUP,
+                                                isFirstInGroup = isFirstInGroup,
+                                                isLastInGroup = isLastInGroup,
+                                                isSelected = message.id in uiState.selectedMessageIds,
+                                                isMultiSelectMode = uiState.isMultiSelectMode,
+                                                isHighlighted = uiState.highlightedMessageId == message.id,
+                                                searchQuery = if (uiState.isSearchOpen) uiState.searchQuery else "",
+                                                isPlayingVoice = uiState.playingVoiceMessageId == message.id,
+                                                voicePlaybackProgress = uiState.playingVoiceProgress,
+                                                onMessageClick = { onMessageClick(message) },
+                                                onMessageLongPress = { onMessageLongPress(message) },
+                                                onSwipeToReply = { onSwipeToReply(message) },
+                                                onReplyQuoteClick = ::jumpToMessage,
+                                                onReactionClick = { emoji -> onReact(message.id, emoji) },
+                                                onToggleVoicePlay = { onToggleVoicePlay(message) },
+                                                onVotePoll = { optionId -> onVotePoll(message.id, optionId) },
+                                                onPhotoClick = { onOpenMediaViewer(message.id) },
+                                                isPlayingVideoNote = uiState.playingVideoNoteMessageId == message.id,
+                                                onToggleVideoNotePlay = { onToggleVideoNotePlay(message.id) },
+                                                messageFontSizeSp = effectiveAppearance.messageFontSizeSp,
+                                                bubbleCornerRadiusDp = effectiveAppearance.bubbleCornerRadiusDp,
+                                                nowEpochMillis = uiState.nowEpochMillis,
+                                                isBurning = message.id in uiState.burningMessageIds,
+                                                appearance = effectiveAppearance,
+                                                palette = themePalette,
+                                                onMentionOrHashtagClick = onMentionOrHashtagClick,
+                                                onDocumentClick = ::openDocumentFile,
+                                                onLocationClick = ::openLocationInMaps,
+                                                onContactClick = ::dialContactPhone
+                                            )
+                                        }
+
+                                        is ChatDetailDisplayEntry.Album -> {
+                                            MediaAlbumBubbleRow(
+                                                messages = entry.messages,
+                                                showSenderName = chat.chatType == ChatType.GROUP,
+                                                isFirstInGroup = isFirstInGroup,
+                                                isLastInGroup = isLastInGroup,
+                                                selectedMessageIds = uiState.selectedMessageIds,
+                                                isMultiSelectMode = uiState.isMultiSelectMode,
+                                                highlightedMessageId = uiState.highlightedMessageId,
+                                                onTileClick = { msg ->
+                                                    if (uiState.isMultiSelectMode) {
+                                                        onMessageClick(msg)
+                                                    } else {
+                                                        onOpenMediaViewer(msg.id)
+                                                    }
+                                                },
+                                                onTileLongPress = onMessageLongPress,
+                                                onSwipeToReply = onSwipeToReply,
+                                                onReplyQuoteClick = ::jumpToMessage,
+                                                onReactionClick = onReact,
+                                                bubbleCornerRadiusDp = effectiveAppearance.bubbleCornerRadiusDp,
+                                                nowEpochMillis = uiState.nowEpochMillis,
+                                                appearance = effectiveAppearance,
+                                                palette = themePalette
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (uiState.unreadCount > 0) {
+                }
+
+                AnimatedVisibility(
+                    visible = showFloatingDatePill && !topVisibleDateLabel.isNullOrBlank(),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                ) {
+                    topVisibleDateLabel?.let { dateLabel ->
                         Surface(
-                            shape = CircleShape,
-                            color = themePalette.accent,
-                            contentColor = themePalette.onAccent
+                            shape = RoundedCornerShape(50),
+                            color = Color.Transparent,
+                            border = if (effectiveAppearance.hairlineBorders) {
+                                BorderStroke(0.5.dp, themePalette.divider)
+                            } else {
+                                null
+                            },
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.expressiveLiquidGlass(
+                                backdrop = backdrop,
+                                shape = RoundedCornerShape(50),
+                                fallbackColor = themePalette.datePillBg.copy(alpha = 0.96f),
+                                tintAlpha = 0.56f,
+                                tintColor = themePalette.datePillBg
+                            )
                         ) {
                             Text(
-                                text = if (uiState.unreadCount > 99) "99+" else uiState.unreadCount.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                text = dateLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = themePalette.mutedMeta,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
+
+                AnimatedVisibility(
+                    visible = isScrolledUp,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 14.dp,
+                            bottom = innerPadding.calculateBottomPadding() + composerHeightDp + 10.dp
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.TopCenter) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(0.5.dp, themePalette.divider.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .padding(top = if (uiState.unreadCount > 0) 10.dp else 0.dp)
+                                .size(42.dp)
+                                .expressiveLiquidGlass(
+                                    backdrop = backdrop,
+                                    shape = CircleShape,
+                                    fallbackColor = themePalette.topBarBg.copy(alpha = 0.94f),
+                                    tintAlpha = 0.58f,
+                                    tintColor = themePalette.topBarBg
+                                )
+                                .hapticClickable {
+                                    onClearUnreadBadge()
+                                    scope.launch {
+                                        if (displayEntries.isNotEmpty()) {
+                                            listState.animateScrollToItem(displayEntries.lastIndex)
+                                        }
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Scroll to bottom",
+                                    tint = themePalette.accent
+                                )
+                            }
+                        }
+                        if (uiState.unreadCount > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = themePalette.accent,
+                                contentColor = themePalette.onAccent
+                            ) {
+                                Text(
+                                    text = if (uiState.unreadCount > 99) "99+" else uiState.unreadCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = innerPadding.calculateBottomPadding())
+                        .onSizeChanged { composerHeightPx = it.height }
+                ) {
+                    if (chat.chatType == ChatType.CHANNEL && !chat.canSendMessages) {
+                        ChannelReadOnlyBar(
+                            isMuted = chat.isMuted,
+                            onToggleMute = onToggleMute,
+                            palette = themePalette,
+                            hairlineBorders = effectiveAppearance.hairlineBorders,
+                            backdrop = backdrop
+                        )
+                    } else {
+                        ExpressiveFloatingComposer(
+                            draftText = uiState.draftText,
+                            replyingTo = uiState.replyingTo,
+                            editingMessage = uiState.editingMessage,
+                            isRecordingVoice = uiState.isRecordingVoice,
+                            recordingSeconds = uiState.recordingSeconds,
+                            isEmojiPanelOpen = uiState.isEmojiPanelOpen,
+                            appearance = effectiveAppearance,
+                            palette = themePalette,
+                            onDraftChange = onDraftChange,
+                            onToggleEmojiPanel = onToggleEmojiPanel,
+                            onOpenAttachments = onOpenAttachments,
+                            onSendClick = onSendText,
+                            onSendSilentClick = onSendSilent,
+                            onStartRecording = handleStartRecording,
+                            onCancelRecording = onCancelRecording,
+                            onSendRecording = onSendRecording,
+                            onClearReplyOrEdit = onClearReplyOrEdit,
+                            onAppendEmoji = onAppendEmoji,
+                            onSendSticker = onSendSticker,
+                            isVideoNoteMode = uiState.isVideoNoteMode,
+                            onToggleRecordMode = onToggleRecordMode,
+                            onStartVideoNoteRecording = handleStartVideoNoteRecording,
+                            onOpenSchedulePicker = onOpenSchedulePicker,
+                            stickerPacks = uiState.stickerPacks,
+                            savedGifs = uiState.savedGifs,
+                            onSendStickerItem = onSendStickerItem,
+                            onSendGifItem = onSendGifItem,
+                            onChoosingStickerTab = onChoosingStickerTab,
+                            backdrop = backdrop
+                        )
+                    }
+                }
             }
-        }
         }
     }
 
@@ -1480,7 +1538,6 @@ private fun ChatDetailTopBar(
     isPartnerTyping: Boolean,
     partnerActivityLabel: String?,
     palette: ChatColorPalette,
-    layoutMode: ChatLayoutMode,
     hairlineBorders: Boolean,
     onBack: () -> Unit,
     onTitleClick: () -> Unit,
@@ -1514,10 +1571,9 @@ private fun ChatDetailTopBar(
         else -> palette.mutedMeta
     }
 
-    val translucentBg = palette.topBarBg.copy(alpha = 0.90f)
     Surface(
-        color = translucentBg,
-        shadowElevation = if (hairlineBorders) 0.dp else 0.5.dp
+        color = palette.topBarBg,
+        shadowElevation = 0.dp
     ) {
         Column {
             TopAppBar(
@@ -1528,7 +1584,7 @@ private fun ChatDetailTopBar(
                     titleContentColor = palette.topBarContent
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = rememberHapticOnClick(onBack)) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back"
@@ -1540,7 +1596,7 @@ private fun ChatDetailTopBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onTitleClick)
+                            .hapticClickable(onClick = onTitleClick)
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1579,64 +1635,34 @@ private fun ChatDetailTopBar(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = subtitleColor,
-                                maxLines = 1
-                            )
+                            ProvideTextStyle(MaterialTheme.typography.labelMedium) {
+                                AnimatedMotionBlurSubtitle(
+                                    subtitle = statusText,
+                                    color = subtitleColor
+                                )
+                            }
                         }
                     }
                 },
                 actions = {
-                    when (layoutMode) {
-                        ChatLayoutMode.TELEGRAM -> {
-                            // Matches Telegram ChatActivity ActionBar: contextual Search (Saved Messages) or Call + More
-                            if (chat.chatType == ChatType.SAVED_MESSAGES) {
-                                IconButton(onClick = onSearchClick) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Search in chat"
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = onVoiceCallClick) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Call,
-                                        contentDescription = "Voice call"
-                                    )
-                                }
-                            }
+                    if (chat.chatType == ChatType.SAVED_MESSAGES) {
+                        IconButton(onClick = rememberHapticOnClick(onSearchClick)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search in chat"
+                            )
                         }
-
-                        ChatLayoutMode.WHATSAPP -> {
-                            // Matches WhatsApp chat header: Video Call + Voice Call + More
-                            if (chat.chatType == ChatType.SAVED_MESSAGES) {
-                                IconButton(onClick = onSearchClick) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Search in chat"
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = onVideoCallClick) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Videocam,
-                                        contentDescription = "Video call"
-                                    )
-                                }
-                                IconButton(onClick = onVoiceCallClick) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Call,
-                                        contentDescription = "Voice call"
-                                    )
-                                }
-                            }
+                    } else {
+                        IconButton(onClick = rememberHapticOnClick(onVoiceCallClick)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = "Voice call"
+                            )
                         }
                     }
 
                     Box {
-                        IconButton(onClick = { menuExpanded = true }) {
+                        IconButton(onClick = rememberHapticOnClick { menuExpanded = true }) {
                             Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
                         }
                         DropdownMenu(
@@ -1661,7 +1687,7 @@ private fun ChatDetailTopBar(
                                     }
                                 )
                             }
-                            if (layoutMode == ChatLayoutMode.TELEGRAM && chat.chatType != ChatType.SAVED_MESSAGES) {
+                            if (chat.chatType != ChatType.SAVED_MESSAGES) {
                                 DropdownMenuItem(
                                     text = { Text("Video call") },
                                     leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null) },
@@ -1704,10 +1730,12 @@ private fun ChatDetailTopBar(
                     }
                 }
             )
-            HorizontalDivider(
-                color = palette.divider.copy(alpha = if (hairlineBorders) 1f else 0.45f),
-                thickness = 0.5.dp
-            )
+            if (hairlineBorders) {
+                HorizontalDivider(
+                    color = palette.divider.copy(alpha = 0.65f),
+                    thickness = 0.5.dp
+                )
+            }
         }
     }
 }

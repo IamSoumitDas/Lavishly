@@ -1,5 +1,6 @@
 package com.soumit.lavishly.ui.settings.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,15 +30,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,17 +48,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,11 +73,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soumit.lavishly.data.settings.AppearancePreferences
+import com.soumit.lavishly.data.settings.HapticIntensity
 import com.soumit.lavishly.data.settings.NotificationPreferences
 import com.soumit.lavishly.data.settings.PrivacyPreferences
 import com.soumit.lavishly.data.settings.StoragePreferences
@@ -83,13 +89,15 @@ import com.soumit.lavishly.data.telegram.TelegramBackgroundItem
 import com.soumit.lavishly.data.telegram.TelegramBackgroundKind
 import com.soumit.lavishly.ui.components.TelegramAvatar
 import com.soumit.lavishly.ui.components.TelegramBackgroundLayer
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.performExpressiveHaptic
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
 import com.soumit.lavishly.ui.login.LoginUiState
 import com.soumit.lavishly.ui.theme.BubbleFillMode
 import com.soumit.lavishly.ui.theme.BubbleStyle
 import com.soumit.lavishly.ui.theme.ChatColorConcept
 import com.soumit.lavishly.ui.theme.ChatColorPalette
 import com.soumit.lavishly.ui.theme.ChatDensity
-import com.soumit.lavishly.ui.theme.ChatLayoutMode
 import com.soumit.lavishly.ui.theme.ChatThemeCategory
 import com.soumit.lavishly.ui.theme.ChatWallpaperCanvas
 import com.soumit.lavishly.ui.theme.ThoughtCloudPuffTail
@@ -110,7 +118,8 @@ fun EditProfileSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         EditProfileSheetContent(
             profile = profile,
@@ -221,7 +230,7 @@ internal fun EditProfileSheetContent(
         )
 
         Button(
-            onClick = { onSave(displayName, username, bio, selectedColor) },
+            onClick = rememberHapticOnClick { onSave(displayName, username, bio, selectedColor) },
             enabled = displayName.isNotBlank(),
             modifier = Modifier
                 .fillMaxWidth()
@@ -245,7 +254,6 @@ fun AppearanceSettingsSheet(
     isDarkTheme: Boolean = isSystemInDarkTheme(),
     telegramBackgrounds: List<TelegramBackgroundItem> = emptyList(),
     onSelectChatColorConcept: (ChatColorConcept, Boolean) -> Unit = { _, _ -> },
-    onChatLayoutModeChange: (ChatLayoutMode) -> Unit = {},
     onApplyThemeAppWideChange: (Boolean) -> Unit = {},
     onBubbleStyleChange: (BubbleStyle) -> Unit = {},
     onBubbleFillModeChange: (BubbleFillMode) -> Unit = {},
@@ -253,14 +261,22 @@ fun AppearanceSettingsSheet(
     onChatDensityChange: (ChatDensity) -> Unit = {},
     onHairlineBordersChange: (Boolean) -> Unit = {},
     onUseTelegramWallpaperChange: (Boolean) -> Unit = {},
-    onSelectTelegramBackground: (Long?) -> Unit = {}
+    onSelectTelegramBackground: (Long?) -> Unit = {},
+    onAmoledBlackModeChange: (Boolean) -> Unit = {},
+    onBlurEffectsChange: (Boolean) -> Unit = {},
+    onNavBarBlurChange: (Boolean) -> Unit = {},
+    onFloatingNavBarChange: (Boolean) -> Unit = {},
+    onHapticFeedbackChange: (Boolean) -> Unit = {},
+    onHapticIntensityChange: (HapticIntensity) -> Unit = {},
+    onResetAppearance: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         AppearanceSettingsSheetContent(
             appearance = appearance,
@@ -271,7 +287,6 @@ fun AppearanceSettingsSheet(
             onFontSizeChange = onFontSizeChange,
             onCornerRadiusChange = onCornerRadiusChange,
             onSelectChatColorConcept = onSelectChatColorConcept,
-            onChatLayoutModeChange = onChatLayoutModeChange,
             onApplyThemeAppWideChange = onApplyThemeAppWideChange,
             onBubbleStyleChange = onBubbleStyleChange,
             onBubbleFillModeChange = onBubbleFillModeChange,
@@ -279,7 +294,14 @@ fun AppearanceSettingsSheet(
             onChatDensityChange = onChatDensityChange,
             onHairlineBordersChange = onHairlineBordersChange,
             onUseTelegramWallpaperChange = onUseTelegramWallpaperChange,
-            onSelectTelegramBackground = onSelectTelegramBackground
+            onSelectTelegramBackground = onSelectTelegramBackground,
+            onAmoledBlackModeChange = onAmoledBlackModeChange,
+            onBlurEffectsChange = onBlurEffectsChange,
+            onNavBarBlurChange = onNavBarBlurChange,
+            onFloatingNavBarChange = onFloatingNavBarChange,
+            onHapticFeedbackChange = onHapticFeedbackChange,
+            onHapticIntensityChange = onHapticIntensityChange,
+            onResetAppearance = onResetAppearance
         )
     }
 }
@@ -294,7 +316,6 @@ internal fun AppearanceSettingsSheetContent(
     isDarkTheme: Boolean = isSystemInDarkTheme(),
     telegramBackgrounds: List<TelegramBackgroundItem> = emptyList(),
     onSelectChatColorConcept: (ChatColorConcept, Boolean) -> Unit = { _, _ -> },
-    onChatLayoutModeChange: (ChatLayoutMode) -> Unit = {},
     onApplyThemeAppWideChange: (Boolean) -> Unit = {},
     onBubbleStyleChange: (BubbleStyle) -> Unit = {},
     onBubbleFillModeChange: (BubbleFillMode) -> Unit = {},
@@ -302,7 +323,14 @@ internal fun AppearanceSettingsSheetContent(
     onChatDensityChange: (ChatDensity) -> Unit = {},
     onHairlineBordersChange: (Boolean) -> Unit = {},
     onUseTelegramWallpaperChange: (Boolean) -> Unit = {},
-    onSelectTelegramBackground: (Long?) -> Unit = {}
+    onSelectTelegramBackground: (Long?) -> Unit = {},
+    onAmoledBlackModeChange: (Boolean) -> Unit = {},
+    onBlurEffectsChange: (Boolean) -> Unit = {},
+    onNavBarBlurChange: (Boolean) -> Unit = {},
+    onFloatingNavBarChange: (Boolean) -> Unit = {},
+    onHapticFeedbackChange: (Boolean) -> Unit = {},
+    onHapticIntensityChange: (HapticIntensity) -> Unit = {},
+    onResetAppearance: () -> Unit = {}
 ) {
     val activePalette = appearance.chatColorConcept.palette(
         dark = isDarkTheme,
@@ -322,7 +350,21 @@ internal fun AppearanceSettingsSheetContent(
             telegramBackgrounds.firstOrNull { it.isDefault } ?: telegramBackgrounds.firstOrNull()
         }
     }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
     var keepStyleOnColorSwitch by remember { mutableStateOf(false) }
+    var showResetConfirmation by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showResetConfirmation) {
+        if (showResetConfirmation) {
+            kotlinx.coroutines.delay(kotlin.time.Duration.parse("2.4s"))
+            showResetConfirmation = false
+        }
+    }
+
+    val isCustomized = remember(appearance) {
+        appearance != AppearancePreferences()
+    }
 
     val classicThemes = remember {
         ChatColorConcept.entries.filter { it.category == ChatThemeCategory.CLASSIC }
@@ -343,16 +385,24 @@ internal fun AppearanceSettingsSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(text = "Chat Themes & Style", style = MaterialTheme.typography.titleLarge)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Customize Lavishly", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    text = "${appearance.chatColorConcept.displayName} • ${appearance.bubbleStyle.label}",
+                    text = "${appearance.chatColorConcept.displayName} • ${appearance.bubbleStyle.label} • ${appearance.messageFontSizeSp}sp",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            val view = LocalView.current
             TextButton(
-                onClick = { onSelectChatColorConcept(appearance.chatColorConcept, true) }
+                enabled = isCustomized,
+                onClick = {
+                    performExpressiveHaptic(view, appearance.hapticIntensity)
+                    onResetAppearance()
+                    showResetConfirmation = true
+                }
             ) {
                 Icon(
                     imageVector = Icons.Rounded.RestartAlt,
@@ -360,13 +410,41 @@ internal fun AppearanceSettingsSheetContent(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Reset")
+                Text(if (isCustomized) "Reset all" else "Default")
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        AnimatedVisibility(visible = showResetConfirmation) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Restored default Material You + Telegram appearance",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
 
-        // Live Interactive Mini Chat Preview pinned above scroll controls
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Live Interactive Mini Chat Preview pinned above tabs & scroll controls
         LiveChatThemeMiniPreview(
             appearance = appearance,
             palette = activePalette,
@@ -374,6 +452,30 @@ internal fun AppearanceSettingsSheetContent(
             telegramBackground = activeTelegramBg,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SecondaryTabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = Color.Transparent,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = rememberHapticOnClick { selectedTab = 0 },
+                text = { Text("Theme") }
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = rememberHapticOnClick { selectedTab = 1 },
+                text = { Text("Chat & Bubbles") }
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = rememberHapticOnClick { selectedTab = 2 },
+                text = { Text("Glass & Feel") }
+            )
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -386,223 +488,289 @@ internal fun AppearanceSettingsSheetContent(
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Fixed Chat UI Layout Preset (Telegram vs WhatsApp)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Chat Screen UI Layout", style = MaterialTheme.typography.titleSmall)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ChatLayoutMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = appearance.chatLayoutMode == mode,
-                            onClick = { onChatLayoutModeChange(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ChatLayoutMode.entries.size
-                            )
-                        ) {
-                            Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when (selectedTab) {
+                0 -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Theme Mode", style = MaterialTheme.typography.titleSmall)
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            ThemeMode.entries.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = appearance.themeMode == mode,
+                                    onClick = { onThemeModeChange(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = ThemeMode.entries.size
+                                    )
+                                ) {
+                                    Text(mode.label)
+                                }
+                            }
                         }
                     }
-                }
-                Text(
-                    text = "${appearance.chatLayoutMode.subtitle}. Button positions stay fixed across all themes.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            SwitchSettingRow(
-                title = "Apply theme across entire app",
-                subtitle = "Colors Home, Chats list, Settings & Lock screen",
-                checked = appearance.applyThemeAppWide,
-                onCheckedChange = onApplyThemeAppWideChange
-            )
+                    SwitchSettingRow(
+                        title = "AMOLED Pure Black",
+                        subtitle = "True #000000 canvas when dark mode is active",
+                        checked = appearance.amoledBlackMode,
+                        onCheckedChange = onAmoledBlackModeChange
+                    )
 
-            SwitchSettingRow(
-                title = "Use Telegram account wallpaper",
-                subtitle = "Display synced Telegram cloud wallpapers behind chats",
-                checked = appearance.useTelegramWallpaper,
-                onCheckedChange = onUseTelegramWallpaperChange
-            )
+                    SwitchSettingRow(
+                        title = "Material You Dynamic Color",
+                        subtitle = "Adapts Material You palette from your wallpaper",
+                        checked = appearance.dynamicColor,
+                        onCheckedChange = onDynamicColorChange
+                    )
 
-            if (appearance.useTelegramWallpaper && telegramBackgrounds.isNotEmpty()) {
-                TelegramBackgroundPickerRow(
-                    backgrounds = telegramBackgrounds,
-                    selectedBackgroundId = appearance.selectedTelegramBackgroundId,
-                    isDarkTheme = isDarkTheme,
-                    fallbackColor = activePalette.canvasBg,
-                    onSelect = onSelectTelegramBackground
-                )
-            }
+                    SwitchSettingRow(
+                        title = "Apply palette across entire app",
+                        subtitle = "Colors Home, Chats list, Settings & Lock screen",
+                        checked = appearance.applyThemeAppWide,
+                        onCheckedChange = onApplyThemeAppWideChange
+                    )
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-            SwitchSettingRow(
-                title = "Keep current shapes when switching colors",
-                subtitle = if (keepStyleOnColorSwitch) {
-                    "Color only — keeps ${appearance.bubbleStyle.label} & wallpaper"
-                } else {
-                    "Full preset — tapping a theme applies its signature style"
-                },
-                checked = keepStyleOnColorSwitch,
-                onCheckedChange = { keepStyleOnColorSwitch = it }
-            )
-
-            ThemeColorGroupRow(
-                title = "Classic & Pro Colors",
-                concepts = classicThemes,
-                selectedConcept = appearance.chatColorConcept,
-                isDarkTheme = isDarkTheme,
-                onSelect = { concept ->
-                    onSelectChatColorConcept(concept, !keepStyleOnColorSwitch)
-                }
-            )
-
-            ThemeColorGroupRow(
-                title = "Cute & Baby Pastel Colors",
-                concepts = babyThemes,
-                selectedConcept = appearance.chatColorConcept,
-                isDarkTheme = isDarkTheme,
-                onSelect = { concept ->
-                    onSelectChatColorConcept(concept, !keepStyleOnColorSwitch)
-                }
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            // Bubble Shape
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Bubble Shape", style = MaterialTheme.typography.titleSmall)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(end = 4.dp)
-                ) {
-                    items(BubbleStyle.entries, key = { it.name }) { style ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Color Palettes", style = MaterialTheme.typography.titleSmall)
                         FilterChip(
-                            selected = appearance.bubbleStyle == style,
-                            onClick = { onBubbleStyleChange(style) },
-                            label = { Text(style.label) }
+                            selected = keepStyleOnColorSwitch,
+                            onClick = rememberHapticOnClick {
+                                keepStyleOnColorSwitch = !keepStyleOnColorSwitch
+                            },
+                            label = {
+                                Text(
+                                    text = "Keep bubble style",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        )
+                    }
+
+                    ThemeColorGroupRow(
+                        title = "Classic & Telegram",
+                        concepts = classicThemes,
+                        selectedConcept = appearance.chatColorConcept,
+                        isDarkTheme = isDarkTheme,
+                        onSelect = { concept ->
+                            onSelectChatColorConcept(concept, !keepStyleOnColorSwitch)
+                        }
+                    )
+
+                    ThemeColorGroupRow(
+                        title = "Pastel & Cute",
+                        concepts = babyThemes,
+                        selectedConcept = appearance.chatColorConcept,
+                        isDarkTheme = isDarkTheme,
+                        onSelect = { concept ->
+                            onSelectChatColorConcept(concept, !keepStyleOnColorSwitch)
+                        }
+                    )
+                }
+
+                1 -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Chat Background", style = MaterialTheme.typography.titleSmall)
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = appearance.useTelegramWallpaper,
+                                onClick = { onUseTelegramWallpaperChange(true) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                            ) {
+                                Text("Telegram Cloud", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            SegmentedButton(
+                                selected = !appearance.useTelegramWallpaper,
+                                onClick = { onUseTelegramWallpaperChange(false) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                            ) {
+                                Text("Pattern Canvas", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        if (appearance.useTelegramWallpaper) {
+                            if (telegramBackgrounds.isNotEmpty()) {
+                                TelegramBackgroundPickerRow(
+                                    backgrounds = telegramBackgrounds,
+                                    selectedBackgroundId = appearance.selectedTelegramBackgroundId,
+                                    isDarkTheme = isDarkTheme,
+                                    fallbackColor = activePalette.canvasBg,
+                                    onSelect = onSelectTelegramBackground
+                                )
+                            } else {
+                                Text(
+                                    text = "Cloud wallpapers appear once synced from your Telegram account. Switch to Pattern Canvas to customize locally.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(end = 4.dp)
+                            ) {
+                                items(WallpaperPattern.entries, key = { it.name }) { pattern ->
+                                    FilterChip(
+                                        selected = appearance.wallpaperPattern == pattern,
+                                        onClick = { onWallpaperPatternChange(pattern) },
+                                        label = { Text(pattern.label) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Bubble Shape", style = MaterialTheme.typography.titleSmall)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            items(BubbleStyle.entries, key = { it.name }) { style ->
+                                FilterChip(
+                                    selected = appearance.bubbleStyle == style,
+                                    onClick = { onBubbleStyleChange(style) },
+                                    label = { Text(style.label) }
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Outgoing Bubble Fill", style = MaterialTheme.typography.titleSmall)
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            BubbleFillMode.entries.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = appearance.bubbleFillMode == mode,
+                                    onClick = { onBubbleFillModeChange(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = BubbleFillMode.entries.size
+                                    )
+                                ) {
+                                    Text(mode.label)
+                                }
+                            }
+                        }
+                    }
+
+                    SwitchSettingRow(
+                        title = "Compact Message Spacing",
+                        subtitle = "Fit more messages on screen with tighter padding",
+                        checked = appearance.chatDensity == ChatDensity.COMPACT,
+                        onCheckedChange = { compact ->
+                            onChatDensityChange(if (compact) ChatDensity.COMPACT else ChatDensity.COMFORTABLE)
+                        }
+                    )
+
+                    SwitchSettingRow(
+                        title = "Crisp Hairline Borders",
+                        subtitle = "Subtle 0.5dp outline on cards, bubbles & header",
+                        checked = appearance.hairlineBorders,
+                        onCheckedChange = onHairlineBordersChange
+                    )
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Message Text Size", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${appearance.messageFontSizeSp} sp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = appearance.messageFontSizeSp.toFloat(),
+                            onValueChange = { onFontSizeChange(it.roundToInt()) },
+                            valueRange = 13f..22f,
+                            steps = 8
+                        )
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Bubble Corner Radius", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${appearance.bubbleCornerRadiusDp} dp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = appearance.bubbleCornerRadiusDp.toFloat(),
+                            onValueChange = { onCornerRadiusChange(it.roundToInt()) },
+                            valueRange = 10f..26f,
+                            steps = 7
                         )
                     }
                 }
-            }
 
-            // Bubble Fill Mode
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Outgoing Bubble Fill", style = MaterialTheme.typography.titleSmall)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    BubbleFillMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = appearance.bubbleFillMode == mode,
-                            onClick = { onBubbleFillModeChange(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = BubbleFillMode.entries.size
+                else -> {
+                    SwitchSettingRow(
+                        title = "Floating Pill Navigation Bar",
+                        subtitle = "Detached glass capsule synced with Home pager drag",
+                        checked = appearance.floatingNavBarEnabled,
+                        onCheckedChange = onFloatingNavBarChange
+                    )
+                    SwitchSettingRow(
+                        title = "Liquid-Glass Nav Bar Blur",
+                        subtitle = "Refractive backdrop blur on floating navigation pill",
+                        checked = appearance.navBarBlurEnabled,
+                        onCheckedChange = onNavBarBlurChange
+                    )
+                    SwitchSettingRow(
+                        title = "Motion & Backdrop Blur",
+                        subtitle = "Horizontal subtitle blur & glass blur across screens",
+                        checked = appearance.blurEffectsEnabled,
+                        onCheckedChange = onBlurEffectsChange
+                    )
+                    SwitchSettingRow(
+                        title = "Tactile Haptic Feedback",
+                        subtitle = "Expressive haptic feedback on taps and gestures",
+                        checked = appearance.hapticFeedbackEnabled,
+                        onCheckedChange = onHapticFeedbackChange
+                    )
+
+                    if (appearance.hapticFeedbackEnabled) {
+                        val view = LocalView.current
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Haptic Intensity",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        ) {
-                            Text(mode.label)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                HapticIntensity.entries.forEachIndexed { index, intensity ->
+                                    SegmentedButton(
+                                        selected = appearance.hapticIntensity == intensity,
+                                        onClick = {
+                                            performExpressiveHaptic(view, intensity)
+                                            onHapticIntensityChange(intensity)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = HapticIntensity.entries.size
+                                        )
+                                    ) {
+                                        Text(intensity.label)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-
-            // Wallpaper Pattern
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Wallpaper Pattern", style = MaterialTheme.typography.titleSmall)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(end = 4.dp)
-                ) {
-                    items(WallpaperPattern.entries, key = { it.name }) { pattern ->
-                        FilterChip(
-                            selected = appearance.wallpaperPattern == pattern,
-                            onClick = { onWallpaperPatternChange(pattern) },
-                            label = { Text(pattern.label) }
-                        )
-                    }
-                }
-            }
-
-            SwitchSettingRow(
-                title = "Compact Message Spacing",
-                subtitle = "Fit more messages on screen with tighter padding",
-                checked = appearance.chatDensity == ChatDensity.COMPACT,
-                onCheckedChange = { compact ->
-                    onChatDensityChange(if (compact) ChatDensity.COMPACT else ChatDensity.COMFORTABLE)
-                }
-            )
-
-            SwitchSettingRow(
-                title = "Crisp Hairline Borders",
-                subtitle = "Subtle 0.5dp outline on cards, bubbles & header",
-                checked = appearance.hairlineBorders,
-                onCheckedChange = onHairlineBordersChange
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("App Theme Mode", style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = appearance.themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ThemeMode.entries.size
-                            )
-                        ) {
-                            Text(mode.label)
-                        }
-                    }
-                }
-            }
-
-            SwitchSettingRow(
-                title = "Material You Dynamic Color",
-                subtitle = "Adapt app chrome & 'Material You' chat palette from wallpaper",
-                checked = appearance.dynamicColor,
-                onCheckedChange = onDynamicColorChange
-            )
-
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Message Text Size", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${appearance.messageFontSizeSp} sp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = appearance.messageFontSizeSp.toFloat(),
-                    onValueChange = { onFontSizeChange(it.roundToInt()) },
-                    valueRange = 13f..22f,
-                    steps = 8
-                )
-            }
-
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Squircle Corner Radius", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${appearance.bubbleCornerRadiusDp} dp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = appearance.bubbleCornerRadiusDp.toFloat(),
-                    onValueChange = { onCornerRadiusChange(it.roundToInt()) },
-                    valueRange = 10f..26f,
-                    steps = 7
-                )
             }
         }
     }
@@ -667,7 +835,7 @@ private fun LiveChatThemeMiniPreview(
         border = BorderStroke(1.dp, palette.divider)
     ) {
         Column {
-            // Mini Fixed Top Bar preview (Telegram vs WhatsApp)
+            // Mini Telegram Top Bar preview
             Surface(color = palette.topBarBg) {
                 Row(
                     modifier = Modifier
@@ -709,14 +877,6 @@ private fun LiveChatThemeMiniPreview(
                             color = palette.topBarSubtitle,
                             fontSize = 9.sp,
                             maxLines = 1
-                        )
-                    }
-                    if (appearance.chatLayoutMode == ChatLayoutMode.WHATSAPP) {
-                        Icon(
-                            imageVector = Icons.Rounded.Videocam,
-                            contentDescription = null,
-                            tint = palette.topBarContent,
-                            modifier = Modifier.size(14.dp)
                         )
                     }
                     Icon(
@@ -865,113 +1025,47 @@ private fun LiveChatThemeMiniPreview(
                 }
             }
 
-            // Mini Fixed Composer indicator strip (Telegram vs WhatsApp)
-            when (appearance.chatLayoutMode) {
-                ChatLayoutMode.TELEGRAM -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = CircleShape,
-                            color = palette.composerBg,
-                            border = if (appearance.hairlineBorders) BorderStroke(0.5.dp, palette.divider) else null
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EmojiEmotions,
-                                    contentDescription = null,
-                                    tint = palette.mutedMeta,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "Message",
-                                    color = palette.mutedMeta,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = null,
-                                    tint = palette.mutedMeta,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.Mic,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                ChatLayoutMode.WHATSAPP -> {
+            // Mini Unified Telegram Composer indicator strip
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    color = palette.composerBg,
+                    border = if (appearance.hairlineBorders) BorderStroke(0.5.dp, palette.divider) else null
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = CircleShape,
-                            color = palette.composerBg,
-                            border = if (appearance.hairlineBorders) BorderStroke(0.5.dp, palette.divider) else null
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EmojiEmotions,
-                                    contentDescription = null,
-                                    tint = palette.mutedMeta,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "Message",
-                                    color = palette.mutedMeta,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = null,
-                                    tint = palette.mutedMeta,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = null,
-                                    tint = palette.mutedMeta,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(23.dp)
-                                .clip(CircleShape)
-                                .background(palette.accent),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Mic,
-                                contentDescription = null,
-                                tint = palette.onAccent,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEmotions,
+                            contentDescription = null,
+                            tint = palette.mutedMeta,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Message",
+                            color = palette.mutedMeta,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.AttachFile,
+                            contentDescription = null,
+                            tint = palette.mutedMeta,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                 }
             }
@@ -1007,7 +1101,7 @@ private fun ThemeColorGroupRow(
                     modifier = Modifier
                         .width(106.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .clickable { onSelect(concept) },
+                        .hapticClickable { onSelect(concept) },
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = if (selected) {
@@ -1121,7 +1215,7 @@ private fun TelegramBackgroundPickerRow(
                         .width(74.dp)
                         .height(96.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelect(null) },
+                        .hapticClickable { onSelect(null) },
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = if (isSelected) {
@@ -1163,7 +1257,7 @@ private fun TelegramBackgroundPickerRow(
                         .width(74.dp)
                         .height(96.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelect(bg.id) },
+                        .hapticClickable { onSelect(bg.id) },
                     shape = RoundedCornerShape(16.dp),
                     border = if (isSelected) {
                         BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
@@ -1220,7 +1314,8 @@ fun NotificationsSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         NotificationsSettingsSheetContent(
             notifications = notifications,
@@ -1311,7 +1406,8 @@ fun PrivacySecuritySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         PrivacySecuritySheetContent(
             privacy = privacy,
@@ -1392,7 +1488,8 @@ fun DataStorageSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         DataStorageSheetContent(
             storage = storage,
@@ -1517,7 +1614,7 @@ private fun SwitchSettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable { onCheckedChange(!checked) },
+            .hapticClickable { onCheckedChange(!checked) },
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {

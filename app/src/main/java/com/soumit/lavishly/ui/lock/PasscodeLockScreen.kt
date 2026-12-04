@@ -6,9 +6,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,8 +30,8 @@ import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -48,14 +48,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.soumit.lavishly.ui.components.ExpressiveSubtitleTopBar
+import com.soumit.lavishly.ui.components.ExpressiveTooltipIconButton
+import com.soumit.lavishly.ui.components.hapticClickable
+import com.soumit.lavishly.ui.components.performExpressiveHaptic
+import com.soumit.lavishly.ui.components.rememberHapticOnClick
+import com.soumit.lavishly.ui.theme.LocalHapticEnabled
+import com.soumit.lavishly.ui.theme.LocalHapticIntensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -66,6 +72,7 @@ enum class PasscodeMode {
     CREATE
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PasscodeLockScreen(
     mode: PasscodeMode,
@@ -83,7 +90,9 @@ fun PasscodeLockScreen(
     var hasAutoPromptedBiometric by remember(mode) { mutableStateOf(false) }
     val shakeOffset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticEnabled = LocalHapticEnabled.current
+    val hapticIntensity = LocalHapticIntensity.current
     val context = LocalContext.current
     val fragmentActivity = remember(context) { context.findFragmentActivity() }
 
@@ -103,7 +112,9 @@ fun PasscodeLockScreen(
 
     fun triggerErrorShake(message: String) {
         errorMessage = message
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (hapticEnabled) {
+            performExpressiveHaptic(view, hapticIntensity)
+        }
         scope.launch {
             val offsets = listOf(-18f, 18f, -12f, 12f, -6f, 6f, 0f)
             for (target in offsets) {
@@ -206,172 +217,191 @@ fun PasscodeLockScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            ExpressiveSubtitleTopBar(
+                title = "Lavishly",
+                subtitle = if (mode == PasscodeMode.UNLOCK) "Security lock" else "Passcode setup",
+                actions = {
+                    if (mode == PasscodeMode.CREATE) {
+                        ExpressiveTooltipIconButton(
+                            tooltipText = "Cancel passcode setup",
+                            onClick = onCancelSetup
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel passcode setup")
+                        }
+                    }
+                }
+            )
+        }
     ) { innerPadding ->
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            contentAlignment = Alignment.Center
+                .padding(top = innerPadding.calculateTopPadding()),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            color = MaterialTheme.colorScheme.surface
         ) {
-            if (mode == PasscodeMode.CREATE) {
-                IconButton(
-                    onClick = onCancelSetup,
-                    modifier = Modifier.align(Alignment.TopEnd)
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Cancel passcode setup")
-                }
-            }
-
-            Column(
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 380.dp)
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(22.dp)
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    modifier = Modifier.size(68.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-
                 Column(
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(22.dp)
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // 4-dot PIN indicator
-                Row(
-                    modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(4) { index ->
-                        val filled = index < enteredPin.length
-                        val dotColor by animateColorAsState(
-                            targetValue = when {
-                                errorMessage != null -> MaterialTheme.colorScheme.error
-                                filled -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.outlineVariant
-                            },
-                            label = "pinDotColor"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(if (filled) 16.dp else 14.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
-                        )
-                    }
-                }
-
-                Box(modifier = Modifier.height(22.dp), contentAlignment = Alignment.Center) {
-                    errorMessage?.let { msg ->
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-
-                // Keypad
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val rows = listOf(
-                        listOf("1", "2", "3"),
-                        listOf("4", "5", "6"),
-                        listOf("7", "8", "9")
-                    )
-                    rows.forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            row.forEach { digit ->
-                                KeypadDigitButton(
-                                    digit = digit,
-                                    onClick = {
-                                        if (enteredPin.length < 4) {
-                                            errorMessage = null
-                                            enteredPin += digit
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                        if (mode == PasscodeMode.UNLOCK && biometricEnabled) {
-                            KeypadActionButton(
-                                onClick = { launchBiometricPrompt() },
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Fingerprint,
-                                    contentDescription = "Unlock with Biometrics",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.size(76.dp))
-                        }
-
-                        KeypadDigitButton(
-                            digit = "0",
-                            onClick = {
-                                if (enteredPin.length < 4) {
-                                    errorMessage = null
-                                    enteredPin += "0"
-                                }
-                            }
-                        )
-
-                        KeypadActionButton(
-                            onClick = {
-                                if (enteredPin.isNotEmpty()) {
-                                    enteredPin = enteredPin.dropLast(1)
-                                }
-                            },
-                            containerColor = Color.Transparent
-                        ) {
+                    Surface(
+                        modifier = Modifier.size(68.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                contentDescription = "Backspace",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                     }
-                }
 
-                if (mode == PasscodeMode.UNLOCK) {
-                    TextButton(onClick = onSignOut) {
-                        Text("Forgot passcode? Sign out")
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // 4-dot PIN indicator
+                    Row(
+                        modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(4) { index ->
+                            val filled = index < enteredPin.length
+                            val dotColor by animateColorAsState(
+                                targetValue = when {
+                                    errorMessage != null -> MaterialTheme.colorScheme.error
+                                    filled -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                },
+                                label = "pinDotColor"
+                            )
+                            val dotSize by animateDpAsState(
+                                targetValue = if (filled) 17.dp else 13.dp,
+                                label = "pinDotSize"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(dotSize)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                        }
+                    }
+
+                    Box(modifier = Modifier.height(22.dp), contentAlignment = Alignment.Center) {
+                        errorMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    // Keypad
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val rows = listOf(
+                            listOf("1", "2", "3"),
+                            listOf("4", "5", "6"),
+                            listOf("7", "8", "9")
+                        )
+                        rows.forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                                row.forEach { digit ->
+                                    KeypadDigitButton(
+                                        digit = digit,
+                                        onClick = {
+                                            if (enteredPin.length < 4) {
+                                                errorMessage = null
+                                                enteredPin += digit
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                            if (mode == PasscodeMode.UNLOCK && biometricEnabled) {
+                                KeypadActionButton(
+                                    onClick = { launchBiometricPrompt() },
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Fingerprint,
+                                        contentDescription = "Unlock with Biometrics",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.size(76.dp))
+                            }
+
+                            KeypadDigitButton(
+                                digit = "0",
+                                onClick = {
+                                    if (enteredPin.length < 4) {
+                                        errorMessage = null
+                                        enteredPin += "0"
+                                    }
+                                }
+                            )
+
+                            KeypadActionButton(
+                                onClick = {
+                                    if (enteredPin.isNotEmpty()) {
+                                        enteredPin = enteredPin.dropLast(1)
+                                    }
+                                },
+                                containerColor = Color.Transparent
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                    contentDescription = "Backspace",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (mode == PasscodeMode.UNLOCK) {
+                        TextButton(onClick = rememberHapticOnClick(onSignOut)) {
+                            Text("Forgot passcode? Sign out")
+                        }
                     }
                 }
             }
@@ -390,15 +420,11 @@ private fun KeypadDigitButton(
     digit: String,
     onClick: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
     Surface(
         modifier = Modifier
             .size(76.dp)
             .clip(CircleShape)
-            .clickable {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
+            .hapticClickable(onClick = onClick),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 1.dp
@@ -424,7 +450,7 @@ private fun KeypadActionButton(
         modifier = Modifier
             .size(76.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .hapticClickable(onClick = onClick),
         shape = CircleShape,
         color = containerColor
     ) {
